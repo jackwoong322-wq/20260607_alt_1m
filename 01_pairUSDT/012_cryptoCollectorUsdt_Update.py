@@ -90,6 +90,11 @@ def next_date(date_str: str) -> str:
     return dt.strftime("%Y-%m-%d")
 
 
+def prev_date(date_str: str) -> str:
+    dt = datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=1)
+    return dt.strftime("%Y-%m-%d")
+
+
 def today_utc() -> str:
     return datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
 
@@ -238,7 +243,8 @@ def main():
 
         log.info(f"[{i}/{len(coins)}] {symbol} ({coin_id})")
 
-        from_date = next_date(last_date) if last_date else None
+        # 마지막 저장일 전날부터 재수집: 미완성으로 저장된 최근 캔들을 완성본으로 덮어씀
+        from_date = prev_date(last_date) if last_date else None
 
         if from_date is None:
             log.info("  No existing OHLCV rows. Fetching full Binance history.")
@@ -254,13 +260,7 @@ def main():
             log.warning(f"  Binance {symbol} 수신 데이터 없음")
             skipped += 1
             continue
-        rows = [r for r in rows if r["date"] < today]  # 미완성 캔들 제외
-
-        if not rows:
-            log.info(f"  저장할 새 데이터 없음")
-            skipped += 1
-            continue
-
+        # 오늘(UTC) 미완성 캔들도 저장, 다음 실행에서 upsert로 덮어씀
         saved = save_rows_supabase(supabase, coin_id, rows)
         log.info(f"  +{saved}일치 저장 ({rows[0]['date']} ~ {rows[-1]['date']})")
         updated += 1
