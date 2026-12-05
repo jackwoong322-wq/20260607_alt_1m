@@ -56,27 +56,43 @@ def _table_url(base_url: str, table: str) -> str:
 
 
 def fetch_all(base_url: str, api_key: str, table: str, select: str, params: dict | None = None) -> list[dict]:
-    """Range 헤더로 페이지를 넘기며 전체 행 조회."""
+    """Range 헤더로 페이지를 넘기며 전체 행 조회.
+
+    - order=id.asc 로 페이지 간 순서를 고정 (정렬 없으면 페이지마다 순서가 달라 누락·중복 가능)
+    - 서버 max-rows 가 PAGE_SIZE 보다 작을 수 있으므로 '짧은 페이지'가 아니라 '빈 페이지'에서 종료
+    """
     rows: list[dict] = []
     offset = 0
+    query = {"select": select, "order": "id.asc", **(params or {})}
     while True:
         page_headers = {
             **headers(api_key),
             "Range-Unit": "items",
             "Range": f"{offset}-{offset + PAGE_SIZE - 1}",
         }
-        res = requests.get(
-            _table_url(base_url, table),
-            params={"select": select, **(params or {})},
-            headers=page_headers,
-            timeout=60,
-        )
+        res = requests.get(_table_url(base_url, table), params=query, headers=page_headers, timeout=60)
         res.raise_for_status()
         batch = res.json()
-        rows.extend(batch)
-        if len(batch) < PAGE_SIZE:
+        if not batch:
             return rows
-        offset += PAGE_SIZE
+        rows.extend(batch)
+        offset += len(batch)
+
+
+def count_rows(base_url: str, api_key: str, table: str, params: dict | None = None) -> int:
+    """PostgREST count=exact 로 행 수만 조회 (본문 1행 이하, Content-Range: '0-0/N' 또는 '*/N')."""
+    res = requests.get(
+        _table_url(base_url, table),
+        params={"select": "id", "limit": 1, **(params or {})},
+        headers={**headers(api_key), "Prefer": "count=exact"},
+        timeout=60,
+    )
+    res.raise_for_status()
+    content_range = res.headers.get("Content-Range", "")
+    total = content_range.rsplit("/", 1)[-1]
+    if not total.isdigit():
+        raise SupabaseSyncError(f"{table} 행 수 확인 실패: Content-Range={content_range!r}")
+    return int(total)
 
 
 def _post_chunks(base_url: str, api_key: str, table: str, rows: list[dict], prefer: str) -> None:
@@ -103,7 +119,11 @@ def delete_ids(base_url: str, api_key: str, table: str, ids: Iterable[int]) -> i
 
 
 def _key_of(row: dict, key_cols: Sequence[str]) -> tuple:
-    return tuple(normalize_value(row.get(c)) for c in key_cols)
+    key = tuple(normalize_value(row.get(c)) for c in key_cols)
+    for col, v in zip(key_cols, key):
+        if v is None or (isinstance(v, float) and v != v):  # None / NaN 은 매칭 불가 → 중복 원인
+            raise ValueError(f"키 컬럼 {col} 값이 비어 있습니다: {row!r}")
+    return key
 
 
 def replace_rows_by_key(
@@ -150,10 +170,10 @@ def replace_rows_by_key(
 
     # 3) 검증: RLS 등으로 요청은 성공했지만 반영되지 않은 경우 감지
     if verify:
-        after = fetch_all(base_url, api_key, table, "id", scope)
-        if len(after) != len(rows):
-            log.error("%s 동기화 검증 실패: 기대 %d행, 실제 %d행 (scope=%s)", table, len(rows), len(after), scope)
-            raise SupabaseSyncError(f"{table} 동기화 검증 실패: 기대 {len(rows)}행, 실제 {len(after)}행")
+        actual = count_rows(base_url, api_key, table, scope)
+        if actual != len(rows):
+            log.error("%s 동기화 검증 실패: 기대 %d행, 실제 %d행 (scope=%s)", table, len(rows), actual, scope)
+            raise SupabaseSyncError(f"{table} 동기화 검증 실패: 기대 {len(rows)}행, 실제 {actual}행")
 
     stats = {"updated": len(to_update), "inserted": len(to_insert), "deleted": deleted}
     log.info("%s 동기화 완료 (scope=%s): %s", table, scope, stats)

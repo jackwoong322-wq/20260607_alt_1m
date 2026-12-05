@@ -51,11 +51,36 @@ class BasicsTest(unittest.TestCase):
 
 
 class FetchAndDeleteTest(SyncTestBase):
-    def test_fetch_all_pages(self):
+    def test_fetch_all_pages_until_empty_page(self):
         self.make({"t": [{"id": i, "v": i} for i in range(1, 2502)]})
         rows = ss.fetch_all(URL, KEY, "t", "id")
         self.assertEqual(len(rows), 2501)
-        self.assertEqual(sum(1 for c in self.fake.calls if c[0] == "GET"), 3)
+        gets = [c for c in self.fake.calls if c[0] == "GET"]
+        self.assertEqual(len(gets), 4)  # 1000 + 1000 + 501 + 빈 페이지
+        self.assertEqual(gets[0][2]["order"], "id.asc")
+
+    def test_fetch_all_survives_server_max_rows_smaller_than_page(self):
+        # #12 리뷰: 서버 max-rows(예: 100) < PAGE_SIZE 여도 '짧은 페이지'에서 멈추지 않음
+        self.make({"t": [{"id": i} for i in range(1, 251)]})
+        self.fake.page_size = 100
+        self.assertEqual([r["id"] for r in ss.fetch_all(URL, KEY, "t", "id")], list(range(1, 251)))
+
+    def test_fetch_all_is_ordered_by_id(self):
+        self.make({"t": [{"id": 3}, {"id": 1}, {"id": 2}]})
+        self.assertEqual([r["id"] for r in ss.fetch_all(URL, KEY, "t", "id")], [1, 2, 3])
+
+    def test_count_rows_uses_exact_count(self):
+        self.make({"t": [{"id": i, "coin_id": "a" if i % 2 else "b"} for i in range(1, 11)]})
+        self.assertEqual(ss.count_rows(URL, KEY, "t"), 10)
+        self.assertEqual(ss.count_rows(URL, KEY, "t", {"coin_id": "eq.a"}), 5)
+        self.assertEqual(ss.count_rows(URL, KEY, "t", {"coin_id": "eq.zzz"}), 0)
+
+    def test_count_rows_without_total_raises(self):
+        self.make({"t": []})
+        res = mock.Mock(status_code=200, headers={"Content-Range": "0-0/*"})
+        with mock.patch.object(ss.requests, "get", return_value=res):
+            with self.assertRaises(ss.SupabaseSyncError):
+                ss.count_rows(URL, KEY, "t")
 
     def test_fetch_all_with_scope(self):
         self.make({"t": [{"id": 1, "coin_id": "a"}, {"id": 2, "coin_id": "b"}]})
@@ -105,6 +130,13 @@ class ReplaceRowsTest(SyncTestBase):
         stats = ss.replace_rows_by_key(URL, KEY, "car", [_row("btc", np.int64(1), np.int64(0), hi=np.float64(2.0))], KEYS)
         self.assertEqual(stats["updated"], 1)
         self.assertIs(type(self.rows("car")[0]["hi"]), float)
+
+    def test_empty_or_nan_key_rejected_before_any_write(self):
+        self.make({})
+        for bad in (None, float("nan"), np.nan):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ss.replace_rows_by_key(URL, KEY, "car", [_row("btc", 1, bad)], KEYS)
+        self.assertEqual(self.fake.calls, [])
 
     def test_duplicate_new_keys_rejected_before_any_write(self):
         self.make({})

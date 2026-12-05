@@ -40,12 +40,21 @@ class FakePostgrest:
     def get(self, url, params=None, headers=None, timeout=None):
         self.calls.append(("GET", self._table(url), params))
         rows = [r for r in self.tables.get(self._table(url), []) if _match(r, params)]
+        if (params or {}).get("order") == "id.asc":
+            rows = sorted(rows, key=lambda r: r["id"])
         cols = (params or {}).get("select", "*").split(",")
         start, end = 0, len(rows) - 1
         if headers and "Range" in headers:
             start, end = map(int, headers["Range"].split("-"))
+        end = min(end, start + self.page_size - 1)  # 서버 max-rows
+        if "limit" in (params or {}):
+            end = min(end, start + int(params["limit"]) - 1)
         page = rows[start : end + 1]
-        return _res(200, [r if cols == ["*"] else {c: r.get(c) for c in cols} for r in page])
+        res = _res(200, [r if cols == ["*"] else {c: r.get(c) for c in cols} for r in page])
+        res.headers = {}
+        if headers and "count=exact" in (headers.get("Prefer") or ""):
+            res.headers["Content-Range"] = f"{start}-{start + len(page) - 1}/{len(rows)}" if page else f"*/{len(rows)}"
+        return res
 
     def post(self, url, headers=None, json=None, timeout=None):
         self.calls.append(("POST", self._table(url), headers.get("Prefer")))

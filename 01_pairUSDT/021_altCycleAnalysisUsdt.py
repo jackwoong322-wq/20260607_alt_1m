@@ -401,34 +401,6 @@ def build_summary_by_btc_templates(
     return summaries
 
 
-def delete_by_coin_supabase(table: str, coin_id: str):
-    headers = {**get_supabase_headers(), "Prefer": "return=minimal"}
-    res = requests.delete(
-        f"{SUPABASE_URL}/rest/v1/{table}",
-        params={"coin_id": f"eq.{coin_id}"},
-        headers=headers,
-        timeout=60,
-    )
-    res.raise_for_status()
-
-
-def post_rows_supabase(table: str, rows: list[dict]):
-    headers = {
-        **get_supabase_headers(),
-        "Content-Type": "application/json",
-        "Prefer": "return=minimal",
-    }
-    for i in range(0, len(rows), SUPABASE_PAGE_SIZE):
-        chunk = rows[i : i + SUPABASE_PAGE_SIZE]
-        res = requests.post(
-            f"{SUPABASE_URL}/rest/v1/{table}",
-            headers=headers,
-            json=chunk,
-            timeout=60,
-        )
-        res.raise_for_status()
-
-
 # 테이블별 고유 키 (supabase/schema.sql 의 UNIQUE 제약과 동일)
 CYCLE_DATA_KEY_COLS = ("coin_id", "cycle_number", "days_since_peak")
 SUMMARY_KEY_COLS = ("coin_id", "cycle_number")
