@@ -133,4 +133,5 @@ export function setupMobilePriceChart(document, { charts, coins, selectedCoin, l
   phone.addEventListener('change', () => {
     if (!phone.matches && !pricePanel.hidden) showView(false);
   });
+  priceTab.disabled = false;
 }

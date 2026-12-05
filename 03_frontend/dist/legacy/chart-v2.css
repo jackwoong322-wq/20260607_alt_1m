@@ -813,6 +813,10 @@ body {
     border-bottom: 2px solid transparent;
   }
 
+  .chart-view-tabs button:disabled {
+    cursor: wait;
+  }
+
   .chart-view-tabs button[aria-selected="true"] {
     border-bottom-color: var(--color-accent);
     color: var(--text-primary);
