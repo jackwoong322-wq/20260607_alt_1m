@@ -47,6 +47,8 @@
 ### STEP 3 — 품질 검사
 - 린트·타입체크 자동 실행 → 오류 즉시 수정
 - 테스트 작성 및 실행 (test_rules.md 기준)
+- **소스 수정 요청 시 테스트 누락 점검 자동 수행**: 변경된 소스(01_/02_ .py, 03_/04_frontend js/ts, .github/workflows)에 대응하는 테스트가 없으면 새 테스트 파일로 추가 후 실행
+  - 하네스: `.claude/settings.json` Stop 훅 → `.claude/hooks/require-tests.js` (테스트 변경 없이 종료 시 차단·지시)
 
 > ✅ GATE 3: 린트·타입체크 통과 / 테스트 통과 → STEP 4 진행
 
