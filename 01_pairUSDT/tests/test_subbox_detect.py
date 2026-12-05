@@ -96,12 +96,16 @@ class TestDetectSubBoxes(unittest.TestCase):
             for i in range(n)
         ]
 
-    def test_non_active_returns_empty(self):
-        """result != ACTIVE → 빈 리스트."""
-        parent = {"start_x": 100, "end_x": 120, "box_index": 0,
-                  "phase": "BEAR", "result": "COMPLETED"}
-        result = detect_sub_boxes(self._make_data_points(), parent)
-        self.assertEqual(result, [])
+    def test_non_active_parent_is_still_detected(self):
+        """result 가 ACTIVE 가 아니어도 감지 (034 가 완료 박스에도 사용)."""
+        base = {"start_x": 100, "end_x": 120, "box_index": 0, "phase": "BEAR"}
+        completed = detect_sub_boxes(self._make_data_points(), {**base, "result": "COMPLETED"})
+        active = detect_sub_boxes(self._make_data_points(), {**base, "result": "ACTIVE"})
+        self.assertTrue(completed)
+        self.assertEqual(
+            [(b["start_x"], b["end_x"]) for b in completed],
+            [(b["start_x"], b["end_x"]) for b in active],
+        )
 
     def test_too_few_points_returns_empty(self):
         """min_duration 미달 데이터 → 빈 리스트."""

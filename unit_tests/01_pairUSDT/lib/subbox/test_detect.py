@@ -50,17 +50,19 @@ def test_detect_sub_boxes_returns_empty_for_short_data():
     assert boxes == []
 
 
-def test_detect_sub_boxes_returns_empty_for_non_active_parent():
-    parent = {**_parent(), "result": "COMPLETED"}
+def test_detect_sub_boxes_ignores_parent_result_status():
+    # parent result(ACTIVE/COMPLETED)로 감지를 막지 않음 - 034 가 완료 박스도 서브박스 생성에 사용
     data = [
         _point(100, 64, 60, 62),
         _point(101, 65, 59, 63),
         _point(102, 64, 60, 61),
     ]
 
-    boxes = detect_sub_boxes(data, parent, min_duration=3)
+    completed = detect_sub_boxes(data, {**_parent(), "result": "COMPLETED"}, min_duration=3)
+    active = detect_sub_boxes(data, {**_parent(), "result": "ACTIVE"}, min_duration=3)
 
-    assert boxes == []
+    assert completed
+    assert [(b["start_x"], b["end_x"]) for b in completed] == [(b["start_x"], b["end_x"]) for b in active]
 
 
 def test_detect_sub_boxes_filters_tiny_noise_ranges():
