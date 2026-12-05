@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import requests
 
 from lib.common.config import SUPABASE_ANON_KEY, SUPABASE_URL
+from lib.common.supabase_sync import replace_rows_by_key
 
 
 def make_cycle_name(peak_ts: int, is_current: bool = False) -> str:
@@ -428,11 +429,28 @@ def post_rows_supabase(table: str, rows: list[dict]):
         res.raise_for_status()
 
 
-def save_cycle_data_supabase(coin_id: str, records: list[dict]) -> int:
-    delete_by_coin_supabase("alt_cycle_data", coin_id)
-    if not records:
-        return 0
+# 테이블별 고유 키 (supabase/schema.sql 의 UNIQUE 제약과 동일)
+CYCLE_DATA_KEY_COLS = ("coin_id", "cycle_number", "days_since_peak")
+SUMMARY_KEY_COLS = ("coin_id", "cycle_number")
 
+
+def replace_coin_rows_supabase(table: str, coin_id: str, payload: list[dict], key_cols: tuple) -> None:
+    """코인 한 개의 행을 upsert → 사라진 행 삭제 순서로 교체.
+
+    예전 '코인별 삭제 → 삽입' 방식은 삽입 중 실패 시 해당 코인 데이터가 비고(대시보드 직접 조회),
+    실행 중에도 코인마다 빈 구간이 생겼다.
+    """
+    replace_rows_by_key(
+        SUPABASE_URL,
+        SUPABASE_ANON_KEY,
+        table,
+        payload,
+        key_cols,
+        scope={"coin_id": f"eq.{coin_id}"},
+    )
+
+
+def save_cycle_data_supabase(coin_id: str, records: list[dict]) -> int:
     payload = []
     for r in records:
         payload.append(
@@ -453,15 +471,11 @@ def save_cycle_data_supabase(coin_id: str, records: list[dict]) -> int:
             }
         )
 
-    post_rows_supabase("alt_cycle_data", payload)
+    replace_coin_rows_supabase("alt_cycle_data", coin_id, payload, CYCLE_DATA_KEY_COLS)
     return len(payload)
 
 
 def save_summary_supabase(coin_id: str, summaries: list[dict]) -> int:
-    delete_by_coin_supabase("alt_cycle_summary", coin_id)
-    if not summaries:
-        return 0
-
     payload = []
     for s in summaries:
         payload.append(
@@ -482,7 +496,7 @@ def save_summary_supabase(coin_id: str, summaries: list[dict]) -> int:
             }
         )
 
-    post_rows_supabase("alt_cycle_summary", payload)
+    replace_coin_rows_supabase("alt_cycle_summary", coin_id, payload, SUMMARY_KEY_COLS)
     return len(payload)
 
 

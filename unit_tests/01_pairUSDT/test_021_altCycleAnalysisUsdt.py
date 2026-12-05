@@ -249,23 +249,21 @@ def test_021_post_rows_supabase(monkeypatch):
 
 def test_021_save_summary_supabase(monkeypatch):
     module = load_script_module("021_altCycleAnalysisUsdt.py")
-    deleted = []
-    posted = []
+    # #12: 삭제→삽입 대신 코인 단위 교체(upsert → 사라진 행 삭제)
+    replaced = []
 
     monkeypatch.setattr(
-        module, "delete_by_coin_supabase", lambda tbl, cid: deleted.append((tbl, cid))
-    )
-    monkeypatch.setattr(
-        module, "post_rows_supabase", lambda tbl, rows: posted.append((tbl, rows))
+        module,
+        "replace_coin_rows_supabase",
+        lambda tbl, cid, rows, keys: replaced.append((tbl, cid, rows, keys)),
     )
 
-    # Empty summaries
+    # Empty summaries → 코인의 기존 요약 전부 제거 (빈 목록으로 교체)
     assert module.save_summary_supabase("bitcoin", []) == 0
-    assert deleted == [("alt_cycle_summary", "bitcoin")]
-    assert posted == []
+    assert replaced == [("alt_cycle_summary", "bitcoin", [], ("coin_id", "cycle_number"))]
 
     # Non-empty summaries
-    deleted.clear()
+    replaced.clear()
     summaries = [
         {
             "cycle_number": 1,
@@ -284,10 +282,9 @@ def test_021_save_summary_supabase(monkeypatch):
     ]
     saved_count = module.save_summary_supabase("bitcoin", summaries)
     assert saved_count == 1
-    assert deleted == [("alt_cycle_summary", "bitcoin")]
-    assert len(posted) == 1
-    assert posted[0][0] == "alt_cycle_summary"
-    payload_item = posted[0][1][0]
+    assert len(replaced) == 1
+    assert replaced[0][:2] == ("alt_cycle_summary", "bitcoin")
+    payload_item = replaced[0][2][0]
     assert payload_item["coin_id"] == "bitcoin"
     assert payload_item["peak_date"] == "2021-11-10"
     assert payload_item["low_date"] == "2022-11-21"
@@ -296,14 +293,13 @@ def test_021_save_summary_supabase(monkeypatch):
 
 def test_021_save_cycle_data_supabase(monkeypatch):
     module = load_script_module("021_altCycleAnalysisUsdt.py")
-    deleted = []
-    posted = []
+    # #12: 삭제→삽입 대신 코인 단위 교체(upsert → 사라진 행 삭제)
+    replaced = []
 
     monkeypatch.setattr(
-        module, "delete_by_coin_supabase", lambda tbl, cid: deleted.append((tbl, cid))
-    )
-    monkeypatch.setattr(
-        module, "post_rows_supabase", lambda tbl, rows: posted.append((tbl, rows))
+        module,
+        "replace_coin_rows_supabase",
+        lambda tbl, cid, rows, keys: replaced.append((tbl, cid, rows, keys)),
     )
 
     records = [
@@ -325,11 +321,11 @@ def test_021_save_cycle_data_supabase(monkeypatch):
 
     saved_count = module.save_cycle_data_supabase("bitcoin", records)
     assert saved_count == 1
-    assert deleted == [("alt_cycle_data", "bitcoin")]
-    assert len(posted) == 1
-    assert posted[0][0] == "alt_cycle_data"
-    assert posted[0][1][0]["timestamp"] == "2021-11-10T00:00:00+00:00"
-    assert posted[0][1][0]["peak_date"] == "2021-11-10"
+    assert len(replaced) == 1
+    assert replaced[0][0] == "alt_cycle_data"
+    assert replaced[0][3] == ("coin_id", "cycle_number", "days_since_peak")
+    assert replaced[0][2][0]["timestamp"] == "2021-11-10T00:00:00+00:00"
+    assert replaced[0][2][0]["peak_date"] == "2021-11-10"
 
 
 def test_021_main_skips_short_history_without_saving(monkeypatch):
