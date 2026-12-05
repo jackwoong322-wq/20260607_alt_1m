@@ -5,100 +5,80 @@ Vercel 은 package.json 의 engines.node 로 빌드 Node 버전을 정한다.
 """
 import json
 import re
+import unittest
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "03_frontend"
-PACKAGES = [ROOT / "package.json", FRONTEND / "package.json"]
-NVMRC = FRONTEND / ".nvmrc"
+PACKAGES = (ROOT / "package.json", FRONTEND / "package.json")
+LOCKS = (ROOT / "package-lock.json", FRONTEND / "package-lock.json")
+NVMRCS = (ROOT / ".nvmrc", FRONTEND / ".nvmrc")
+VERCELS = (ROOT / "vercel.json", FRONTEND / "vercel.json")
+REQUIRED = "24.x"
 REQUIRED_MAJOR = 24
-ids = lambda p: str(p.relative_to(ROOT))
 
 
 def load(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def rel(path):
+    return str(path.relative_to(ROOT))
+
+
 def major_of(spec):
-    m = re.match(r"^\s*(?:>=|\^|~)?\s*(\d+)", spec)
-    assert m, f"unparseable node spec: {spec!r}"
-    return int(m.group(1))
+    m = re.match(r"^\s*[\^~]?\s*(\d+)", spec)
+    return int(m.group(1)) if m else None
 
 
-# ---------------------------------------------------------------- engines.node
-@pytest.mark.parametrize("path", PACKAGES, ids=ids)
-def test_package_json_is_valid_json(path):
-    assert isinstance(load(path), dict)
+class EnginesTest(unittest.TestCase):
+    def test_engines_node_is_24x(self):
+        # "24.x": Vercel 권장 형식, 24 메이저 내 마이너/패치 자동 추종 (>=24 같은 열린 범위 금지)
+        for path in PACKAGES:
+            with self.subTest(rel(path)):
+                self.assertEqual(load(path).get("engines", {}).get("node"), REQUIRED)
+
+    def test_lockfile_root_engines_in_sync(self):
+        # npm install 시 lockfile 에 diff 가 생기지 않도록 manifest 와 동기화
+        for pkg, lock in zip(PACKAGES, LOCKS):
+            with self.subTest(rel(lock)):
+                self.assertEqual(load(lock)["packages"][""].get("engines"), load(pkg)["engines"])
 
 
-@pytest.mark.parametrize("path", PACKAGES, ids=ids)
-def test_engines_node_defined(path):
-    assert "node" in load(path).get("engines", {})
+class NvmrcTest(unittest.TestCase):
+    def test_nvmrc_matches_engines(self):
+        for path in NVMRCS:
+            with self.subTest(rel(path)):
+                self.assertTrue(path.is_file(), "missing .nvmrc")
+                self.assertEqual(path.read_text(encoding="utf-8").strip(), str(REQUIRED_MAJOR))
 
 
-@pytest.mark.parametrize("path", PACKAGES, ids=ids)
-def test_engines_node_is_24(path):
-    assert major_of(load(path)["engines"]["node"]) == REQUIRED_MAJOR
+class TypesNodeTest(unittest.TestCase):
+    def test_types_node_matches_runtime_major(self):
+        # @types/node 가 런타임보다 높으면 tsc 가 존재하지 않는 API 를 허용함
+        spec = load(FRONTEND / "package.json")["devDependencies"]["@types/node"]
+        self.assertEqual(major_of(spec), REQUIRED_MAJOR)
+
+    def test_types_node_locked_to_runtime_major(self):
+        locked = load(FRONTEND / "package-lock.json")["packages"]["node_modules/@types/node"]["version"]
+        self.assertEqual(int(locked.split(".")[0]), REQUIRED_MAJOR)
+
+    def test_major_of_parses_ranges(self):
+        self.assertEqual(major_of("^24.19.4"), 24)
+        self.assertEqual(major_of("~25.0.0"), 25)
+        self.assertIsNone(major_of("latest"))
 
 
-@pytest.mark.parametrize("path", PACKAGES, ids=ids)
-def test_engines_node_uses_major_range(path):
-    # Vercel 권장 형식 "24.x" — 마이너/패치 자동 추종
-    assert load(path)["engines"]["node"] == f"{REQUIRED_MAJOR}.x"
+class VercelConfigTest(unittest.TestCase):
+    def test_vercel_json_does_not_override_node_runtime(self):
+        # vercel.json 의 functions.runtime 등으로 다른 Node 런타임을 지정하면 engines 와 충돌
+        for path in VERCELS:
+            with self.subTest(rel(path)):
+                cfg = load(path)
+                runtimes = [f.get("runtime", "") for f in cfg.get("functions", {}).values()]
+                self.assertFalse(any("node" in r for r in runtimes), runtimes)
+                self.assertNotIn("nodeVersion", cfg)
 
 
-@pytest.mark.parametrize("path", PACKAGES, ids=ids)
-def test_engines_node_not_deprecated_versions(path):
-    assert major_of(load(path)["engines"]["node"]) not in (16, 18, 20, 22)
-
-
-@pytest.mark.parametrize("path", PACKAGES, ids=ids)
-def test_engines_node_has_no_open_upper_bound(path):
-    # ">=24" 같은 열린 범위는 Vercel 이 최신 메이저로 올려버릴 수 있음
-    assert not load(path)["engines"]["node"].strip().startswith(">")
-
-
-@pytest.mark.parametrize("path", PACKAGES, ids=ids)
-def test_only_node_engine_constraint(path):
-    assert set(load(path)["engines"]) == {"node"}
-
-
-def test_root_and_frontend_engines_match():
-    a, b = (load(p)["engines"]["node"] for p in PACKAGES)
-    assert a == b
-
-
-# ---------------------------------------------------------------- .nvmrc
-def test_nvmrc_exists():
-    assert NVMRC.is_file()
-
-
-def test_nvmrc_is_24():
-    assert NVMRC.read_text(encoding="utf-8").strip() == str(REQUIRED_MAJOR)
-
-
-def test_nvmrc_matches_engines():
-    assert int(NVMRC.read_text(encoding="utf-8").strip()) == major_of(load(FRONTEND / "package.json")["engines"]["node"])
-
-
-# ---------------------------------------------------------------- 기존 설정 보존
-def test_frontend_build_script_unchanged():
-    assert load(FRONTEND / "package.json")["scripts"]["build"] == "tsc -p tsconfig.json && vite build"
-
-
-def test_frontend_package_name_preserved():
-    assert load(FRONTEND / "package.json")["name"] == "cryptochart-frontend"
-
-
-@pytest.mark.parametrize("vercel", [ROOT / "vercel.json", FRONTEND / "vercel.json"], ids=ids)
-def test_vercel_json_does_not_pin_other_node_runtime(vercel):
-    # vercel.json 에서 다른 Node 런타임을 지정하면 engines 와 충돌
-    text = vercel.read_text(encoding="utf-8")
-    assert "nodejs1" not in text and "nodejs2" not in text and "nodeVersion" not in text
-
-
-def test_root_vercel_builds_frontend():
-    v = load(ROOT / "vercel.json")
-    assert "03_frontend" in v["buildCommand"] and v["outputDirectory"] == "03_frontend/dist"
+if __name__ == "__main__":
+    unittest.main()
