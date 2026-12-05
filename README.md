@@ -34,7 +34,7 @@ Binance 일봉(USDT 페어)을 수집해 BTC 사이클 템플릿 기준으로 �
 
 | 순서 | 스크립트 | 역할 | 주요 테이블 |
 |---|---|---|---|
-| 011 | `011_cryptoCollectorUsdt.py` | 코인 목록·전체 OHLCV 초기 수집 (`011_01`: ZEC 단일 수집) | `coins`, `ohlcv` |
+| 011 | `011_cryptoCollectorUsdt.py` | 코인 목록·전체 OHLCV 초기 수집 (`011_01`: 단일 코인 수동 수집 — 대상은 `TARGET_COIN`, 현재 ONDO) | `coins`, `ohlcv` |
 | 012 | `012_cryptoCollectorUsdt_Update.py` | 일일 증분 수집 (마지막 저장일 전날부터 재수집, 오늘 미완성 캔들 upsert) | `ohlcv` |
 | 021 | `021_altCycleAnalysisUsdt.py` | BTC 사이클 템플릿 기준 피크/저점·사이클 분석 | `alt_cycle_data`, `alt_cycle_summary` |
 | 031 | `031_box_analyzer_to_supabase.py` | 박스권 감지 및 학습용 분석 결과 생성 | `coin_analysis_results` |
