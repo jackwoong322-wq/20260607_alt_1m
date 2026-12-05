@@ -68,29 +68,21 @@ class LoadDataTest(ScriptTestBase):
         self.assertEqual(f.call_args_list[1].args[2]["is_prediction"], "eq.0")
 
 
-def _count_response(total):
-    res = fake_response(206 if total else 200)
-    res.headers = {"Content-Range": f"0-0/{total}" if total else "*/0"}
-    return res
+class HasAnyRowTest(ScriptTestBase):
+    def test_returns_true_when_a_row_exists_and_requests_single_row(self):
+        self.get.return_value = fake_response(200, [{"id": 1}])
+        self.assertTrue(M.has_any_row_supabase("coin_sub_boxes"))
+        self.assertEqual(self.get.call_args.kwargs["params"], {"select": "id", "limit": 1})
+        self.assertNotIn("Prefer", self.get.call_args.kwargs["headers"])  # COUNT 미사용
 
+    def test_returns_false_for_empty_table(self):
+        self.get.return_value = fake_response(200, [])
+        self.assertFalse(M.has_any_row_supabase("coin_sub_boxes"))
 
-class CountRowsTest(ScriptTestBase):
-    def test_parses_content_range_total(self):
-        self.get.return_value = _count_response(42)
-        self.assertEqual(M.count_rows_supabase("coin_sub_boxes"), 42)
-        kw = self.get.call_args.kwargs
-        self.assertEqual((kw["headers"]["Prefer"], kw["headers"]["Range"]), ("count=exact", "0-0"))
-
-    def test_empty_table(self):
-        self.get.return_value = _count_response(0)
-        self.assertEqual(M.count_rows_supabase("coin_sub_boxes"), 0)
-
-    def test_unknown_total_raises_http_error(self):
-        res = fake_response(200)
-        res.headers = {"Content-Range": "0-0/*"}
-        self.get.return_value = res
+    def test_http_error_propagates(self):
+        self.get.return_value = fake_response(500)
         with self.assertRaises(M.requests.HTTPError):
-            M.count_rows_supabase("coin_sub_boxes")
+            M.has_any_row_supabase("coin_sub_boxes")
 
 
 class SyncTest(ScriptTestBase):
@@ -98,7 +90,7 @@ class SyncTest(ScriptTestBase):
         super().setUp()
         self.delete.return_value = fake_response(204)
         self.post.return_value = fake_response(201)
-        self.get.return_value = _count_response(0)
+        self.get.return_value = fake_response(200, [])
 
     def test_clears_then_inserts_in_chunks_with_numpy_normalized(self):
         rows = [{"a": np.int64(i), "b": np.float64(0.5)} for i in range(M.SUPABASE_PAGE_SIZE + 1)]
@@ -110,10 +102,10 @@ class SyncTest(ScriptTestBase):
         self.assertEqual(self.delete.call_args.kwargs["headers"]["Prefer"], "return=minimal")
 
     def test_delete_has_filter_targeting_all_rows(self):
-        # #10: 필터 없는 DELETE 는 PostgREST 가 거부 → id>0 필터로 전체 삭제 (032 와 동일)
+        # #10: 필터 없는 DELETE 는 PostgREST 가 거부 → 모든 행에 해당하는 id IS NOT NULL 필터
         M.sync_subboxes_to_supabase([])
         self.assertEqual(self.delete.call_args.args[0], "https://sb.test/rest/v1/coin_sub_boxes")
-        self.assertEqual(self.delete.call_args.kwargs["params"], {"id": "gt.0"})
+        self.assertEqual(self.delete.call_args.kwargs["params"], {"id": "not.is.null"})
 
     def test_empty_rows_only_clears(self):
         M.sync_subboxes_to_supabase([])
@@ -131,10 +123,11 @@ class SyncTest(ScriptTestBase):
 
     def test_silent_delete_with_rows_remaining_stops_before_insert(self):
         # #10 리뷰: RLS 로 204 를 받아도 실제 삭제가 안 될 수 있음 → 남은 행이 있으면 중단
-        self.get.return_value = _count_response(5)
-        with self.assertLogs(M.log, level="ERROR") as cm, self.assertRaises(M.requests.HTTPError):
+        self.get.return_value = fake_response(200, [{"id": 7}])
+        with self.assertLogs(M.log, level="ERROR") as cm, self.assertRaises(M.requests.HTTPError) as err:
             M.sync_subboxes_to_supabase([{"a": 1}])
-        self.assertIn("5행 남음", cm.output[-1])
+        self.assertIn("행이 남아", cm.output[-1])
+        self.assertIsNone(err.exception.response)  # 성공 응답(204)을 오류에 붙이지 않음
         self.post.assert_not_called()
 
     def test_insert_failure_raises(self):
