@@ -101,7 +101,7 @@ test('the price scale uses appropriate precision for fractional coins', () => {
 test('both mobile chart tabs have linked panels and keyboard focus state', () => {
   const shell = readFileSync(new URL('../public/legacy/chart-shell-v2.html', import.meta.url), 'utf8');
   assert.match(shell, /role="tablist"/);
-  assert.match(shell, /id="priceViewTab"[^>]+aria-controls="priceChartPanel"[^>]+tabindex="-1"/);
+  assert.match(shell, /id="priceViewTab"[^>]+aria-controls="priceChartPanel"[^>]+tabindex="-1" disabled/);
   assert.match(shell, /id="priceChartPanel"[^>]+aria-labelledby="priceViewTab"[^>]+hidden/);
 });
 
@@ -117,6 +117,7 @@ function priceView(loadCandles, coinIds = ['bitcoin', 'ethereum']) {
 
   const ids = ['cycleViewTab', 'priceViewTab', 'cycleChartPanel', 'priceChartPanel', 'priceCoin', 'priceChart', 'priceChartMessage', 'priceChartStatus', 'retryPriceChart'];
   const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
+  elements.priceViewTab.disabled = true;
   elements.priceChartPanel.hidden = true;
   elements.cycleViewTab.parentElement = new Element();
   const phone = new EventTarget();
@@ -156,6 +157,11 @@ function priceView(loadCandles, coinIds = ['bitcoin', 'ethereum']) {
 
 const nextTask = () => new Promise(setImmediate);
 const click = (element) => element.dispatchEvent(new Event('click'));
+
+test('the price tab is enabled when its event handlers are installed', () => {
+  const state = priceView(async () => [valid]);
+  assert.equal(state.elements.priceViewTab.disabled, false);
+});
 
 test('market data is fetched only after opening Price and uses the selected cycle coin', async () => {
   const state = priceView(async () => [valid]);
