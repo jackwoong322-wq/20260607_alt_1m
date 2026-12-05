@@ -8,10 +8,10 @@ Usage: python 034_generate_subboxes.py
 
 import logging
 from collections import defaultdict
-import numpy as np
 import requests
 
 from lib.common.config import SUPABASE_ANON_KEY, SUPABASE_URL
+from lib.common.supabase_sync import replace_rows_by_key
 from lib.subbox.detect import detect_sub_boxes
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -90,41 +90,18 @@ def load_data():
     
     return cycles_by_coin, box_rows
 
-def _normalize_value(v):
-    if isinstance(v, np.generic):
-        return v.item()
-    return v
+# 서브박스 한 개를 구분하는 키 (coin_sub_boxes 에는 고유 제약이 없어 id 매핑으로 upsert)
+SUBBOX_KEY_COLS = ("coin_id", "cycle_number", "parent_box_index", "sub_box_index")
+
 
 def sync_subboxes_to_supabase(rows: list[dict]):
-    headers = {**get_supabase_headers(include_json=True), "Prefer": "return=minimal"}
+    """coin_sub_boxes 를 upsert → 사라진 서브박스 삭제 순서로 교체.
 
-    # Clear old data
-    log.info("Clearing old subbox data...")
-    res = requests.delete(
-        f"{SUPABASE_URL}/rest/v1/coin_sub_boxes",
-        headers=headers,
-        timeout=60,
-    )
-    if res.status_code != 204 and res.status_code != 200:
-        log.error(f"Failed to clear old data: {res.text}")
-
-    if not rows:
-        log.info("Supabase coin_sub_boxes 동기화 완료: 0행")
-        return
-
-    log.info(f"Inserting {len(rows)} subboxes...")
-    for i in range(0, len(rows), SUPABASE_PAGE_SIZE):
-        chunk = rows[i : i + SUPABASE_PAGE_SIZE]
-        payload = [{k: _normalize_value(v) for k, v in row.items()} for row in chunk]
-        res = requests.post(
-            f"{SUPABASE_URL}/rest/v1/coin_sub_boxes",
-            headers=headers,
-            json=payload,
-            timeout=60,
-        )
-        res.raise_for_status()
-
-    log.info("Supabase coin_sub_boxes 동기화 완료: %d행", len(rows))
+    예전 '전체 삭제 → 삽입' 방식은 필터 없는 DELETE 가 PostgREST 에 거부되어 중복이 쌓였고,
+    삽입 중 실패 시 테이블이 비었다. 공용 헬퍼는 삭제를 마지막에 id 지정으로만 수행하고 행 수를 검증한다.
+    """
+    stats = replace_rows_by_key(SUPABASE_URL, SUPABASE_ANON_KEY, "coin_sub_boxes", rows, SUBBOX_KEY_COLS)
+    log.info("Supabase coin_sub_boxes 동기화 완료: %d행 %s", len(rows), stats)
 
 def main():
     cycles_by_coin, box_rows = load_data()

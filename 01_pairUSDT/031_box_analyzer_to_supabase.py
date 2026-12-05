@@ -13,6 +13,7 @@ import numpy as np
 import requests
 
 from lib.common.config import SUPABASE_ANON_KEY, SUPABASE_URL
+from lib.common.supabase_sync import replace_rows_by_key
 from lib.common.utils import safe_log1p, signed_log1p
 from lib.analyzer.box_detector import detect_box_zones
 from lib.analyzer.finalizer import finalize_hi_lo_days, compute_change_pcts
@@ -242,37 +243,25 @@ def apply_day_metrics(rows: list[dict]):
                 )
 
 
-def _normalize_value(v):
-    if isinstance(v, np.generic):
-        return v.item()
-    return v
+# 실측 박스 한 개를 구분하는 키 (coin_analysis_results 에는 고유 제약이 없어 id 매핑으로 upsert)
+ANALYSIS_KEY_COLS = ("coin_id", "cycle_number", "box_index")
 
 
 def sync_results_to_supabase(rows: list[dict]):
-    headers = {**get_supabase_headers(include_json=True), "Prefer": "return=minimal"}
+    """실측 박스(is_prediction=0)를 upsert → 사라진 박스 삭제 순서로 교체.
 
-    requests.delete(
-        f"{SUPABASE_URL}/rest/v1/coin_analysis_results",
-        params={"is_prediction": "eq.0"},
-        headers=headers,
-        timeout=60,
-    ).raise_for_status()
-
-    if not rows:
-        log.info("Supabase coin_analysis_results 동기화 완료: 0행")
-        return
-
-    for i in range(0, len(rows), SUPABASE_PAGE_SIZE):
-        chunk = rows[i : i + SUPABASE_PAGE_SIZE]
-        payload = [{k: _normalize_value(v) for k, v in row.items()} for row in chunk]
-        requests.post(
-            f"{SUPABASE_URL}/rest/v1/coin_analysis_results",
-            headers=headers,
-            json=payload,
-            timeout=60,
-        ).raise_for_status()
-
-    log.info("Supabase coin_analysis_results 동기화 완료: %d행", len(rows))
+    예전 '전체 삭제 → 삽입' 방식은 삽입 중 실패 시 모든 박스가 사라지고(032 학습·대시보드 영향),
+    삭제가 무시되면 중복이 쌓였다. 예측 행(is_prediction=1, 032 소유)은 건드리지 않는다.
+    """
+    stats = replace_rows_by_key(
+        SUPABASE_URL,
+        SUPABASE_ANON_KEY,
+        "coin_analysis_results",
+        rows,
+        ANALYSIS_KEY_COLS,
+        scope={"is_prediction": "eq.0"},
+    )
+    log.info("Supabase coin_analysis_results 동기화 완료: %d행 %s", len(rows), stats)
 
 
 def main():

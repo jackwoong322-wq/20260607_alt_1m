@@ -19,8 +19,10 @@ def load_script_module(script_name: str):
 def fake_response(status=200, payload=None, text=""):
     from unittest import mock
 
+    import requests
+
     res = mock.Mock(status_code=status, text=text)
     res.json.return_value = payload if payload is not None else []
     if status >= 400:
-        res.raise_for_status.side_effect = RuntimeError(f"HTTP {status}")
+        res.raise_for_status.side_effect = requests.HTTPError(f"HTTP {status}", response=res)
     return res
