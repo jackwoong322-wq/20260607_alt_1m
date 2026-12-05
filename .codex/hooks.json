@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const root = require('node:child_process').execFileSync('git', ['rev-parse', '--show-toplevel'], {encoding: 'utf8'}).trim(); require(require('node:path').join(root, '.codex/hooks/require-tests.cjs'))\"",
+            "timeout": 650,
+            "statusMessage": "변경 영역별 테스트와 빌드 검증 중..."
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(apply_patch|Write|Edit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const root = require('node:child_process').execFileSync('git', ['rev-parse', '--show-toplevel'], {encoding: 'utf8'}).trim(); require(require('node:path').join(root, '.codex/hooks/require-dated-doc.cjs'))\"",
+            "timeout": 10,
+            "statusMessage": "문서 일자 규칙 점검 중..."
+          }
+        ]
+      }
+    ]
+  }
+}

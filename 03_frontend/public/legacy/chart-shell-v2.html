@@ -11,6 +11,7 @@
 <div class="header">
   <div class="header-title">ALT<span>/</span>BTC <span class="header-subtitle">CYCLE ANALYZER</span></div>
   <div class="header-info">PEAK-NORMALIZED | BTC PAIR | DAYS SINCE PEAK</div>
+  <button class="mobile-controls-button" id="openMobileChartControls" type="button" aria-controls="mobileChartControls" aria-haspopup="dialog">Chart settings</button>
 </div>
 
 <div class="container">
@@ -53,6 +54,16 @@
     <div class="stats-bar" id="statsBar"></div>
   </main>
 </div>
+
+<dialog class="mobile-controls" id="mobileChartControls" aria-labelledby="mobileChartControlsTitle">
+  <div class="mobile-controls-header">
+    <h2 id="mobileChartControlsTitle">Chart settings</h2>
+    <form method="dialog">
+      <button class="mobile-controls-button" type="submit" autofocus>Done</button>
+    </form>
+  </div>
+  <div class="mobile-controls-body"></div>
+</dialog>
 
 <script>
 var ALL_DATA = {};
@@ -133,6 +144,12 @@ window.__loadLegacyChartData = async function () {
 };
 </script>
 <script type="module">
+const { setupMobileChartControls } = await import(
+  location.protocol === 'file:'
+    ? './mobile-chart-controls.mjs'
+    : '/legacy/mobile-chart-controls.mjs'
+);
+setupMobileChartControls(document);
 await window.__loadLegacyChartData();
 await import(
   location.protocol === 'file:'

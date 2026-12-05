@@ -751,3 +751,124 @@ body {
     padding: 7px 12px;
   }
 }
+
+.mobile-controls-button {
+  display: none;
+}
+
+@media (max-width: 600px), (max-width: 960px) and (max-height: 480px) and (pointer: coarse) {
+  .header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3);
+  }
+
+  .header-info,
+  .container > .sidebar,
+  .main > .chart-toolbar,
+  .main > .stats-bar {
+    display: none;
+  }
+
+  .chart-area,
+  #chart {
+    min-height: 0;
+  }
+
+  .chart-area .legend {
+    min-width: 0;
+    padding: var(--space-1) var(--space-2);
+    pointer-events: none;
+  }
+
+  .chart-area .legend-title {
+    margin: 0;
+  }
+
+  .chart-area .legend > :not(.legend-title) {
+    display: none;
+  }
+
+  .mobile-controls-button {
+    display: inline-block;
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .mobile-controls {
+    position: fixed;
+    inset: auto 0 0;
+    width: min(100%, 600px);
+    max-width: none;
+    max-height: calc(100% - 12px);
+    margin: 0 auto;
+    padding-bottom: env(safe-area-inset-bottom);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+  }
+
+  .mobile-controls[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mobile-controls::backdrop {
+    background: color-mix(in srgb, var(--bg-main) 65%, transparent);
+  }
+
+  .mobile-controls-header {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .mobile-controls-header h2 {
+    font-size: 1rem;
+  }
+
+  .mobile-controls-body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .mobile-controls .sidebar {
+    max-height: none;
+  }
+
+  .mobile-controls .coin-list {
+    max-height: max(100px, 28dvh);
+  }
+
+  .mobile-controls :is(.coin-item, .cycle-btn, .dropdown-item, #searchInput) {
+    min-height: 44px;
+  }
+
+  .mobile-controls .cycle-btn:not(.active) {
+    color: var(--text-secondary);
+  }
+
+  .mobile-controls .dropdown-menu {
+    position: static;
+  }
+
+  .mobile-controls .legend {
+    position: static;
+    min-width: 0;
+    margin: var(--space-3);
+  }
+}
