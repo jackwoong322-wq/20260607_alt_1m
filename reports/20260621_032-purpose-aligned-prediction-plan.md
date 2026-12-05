@@ -2,7 +2,7 @@
 
 ## Goal
 
-`01_pairUSDT/032_train_and_predict_box.py`를 `reports/program-purpose-critical-review.md`의 목적에 맞게 개선하기 위한 기획서다.
+`01_pairUSDT/032_train_and_predict_box.py`를 `reports/20260621_program-purpose-critical-review.md`의 목적에 맞게 개선하기 위한 기획서다.
 
 핵심 방향은 다음이다.
 

@@ -72,6 +72,18 @@ Applies to `02_backend/`.
 - Use Supabase Auth for authentication.
 - In Edge Functions, use the Deno runtime and import from `supabase-js`.
 
+### 파이프라인 스크립트의 테이블 쓰기 (`01_pairUSDT/`)
+
+- 테이블 내용을 다시 계산해 교체할 때는 **`lib/common/supabase_sync.replace_rows_by_key`** 를 사용한다.
+  - 인자: `(SUPABASE_URL, SUPABASE_ANON_KEY, table, rows, key_cols, scope)`
+  - `key_cols`: 행 하나를 구분하는 컬럼 조합 (테이블에 UNIQUE 제약이 있으면 그것과 동일하게)
+  - `scope`: 교체할 범위를 PostgREST 필터로 지정 (예: `{"coin_id": f"eq.{coin_id}"}`, `{"is_prediction": "eq.0"}`). 다른 스크립트가 소유한 행은 범위에서 제외한다.
+- **금지**: "전체(또는 범위) DELETE → INSERT" 패턴. 삽입 중 실패 시 테이블이 비고, 실행 중 빈 구간이 생기며, 고유 제약이 없는 테이블은 삭제가 무시되면 중복이 쌓인다.
+- **금지**: 필터 없는 `DELETE /rest/v1/<table>` (PostgREST 가 거부한다). 삭제는 `id=in.(...)` 처럼 대상을 지정한다.
+- 고유 제약이 있는 테이블에 단순 추가·갱신만 할 때는 `on_conflict` upsert 도 허용 (예: 012 `ohlcv` 의 `coin_id,date`).
+- 새 행의 키는 비어 있거나(None/NaN) 중복되면 안 된다 — 헬퍼가 쓰기 전에 `ValueError` 로 막는다.
+- 테스트는 `unit_tests/01_pairUSDT/fake_postgrest.py`(메모리 PostgREST)로 실제 교체 결과와 "쓰기 실패 시 기존 행 유지"를 검증한다.
+
 ---
 
 ## OHLCV Script Rules
