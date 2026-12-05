@@ -80,10 +80,30 @@ class SyncTest(ScriptTestBase):
         self.assertIs(type(payload[0]["b"]), float)
         self.assertEqual(self.delete.call_args.kwargs["headers"]["Prefer"], "return=minimal")
 
+    def test_delete_has_filter_targeting_all_rows(self):
+        # #10: 필터 없는 DELETE 는 PostgREST 가 거부 → id>=0 필터로 전체 삭제
+        self.delete.return_value = fake_response(204)
+        M.sync_subboxes_to_supabase([])
+        self.assertEqual(self.delete.call_args.args[0], "https://sb.test/rest/v1/coin_sub_boxes")
+        self.assertEqual(self.delete.call_args.kwargs["params"], {"id": "gte.0"})
+
     def test_empty_rows_only_clears(self):
+        self.delete.return_value = fake_response(200)
+        M.sync_subboxes_to_supabase([])
+        self.post.assert_not_called()
+
+    def test_delete_failure_stops_before_insert(self):
+        # #10: 삭제 실패 시 INSERT 하지 않음 (중복 누적 방지)
         self.delete.return_value = fake_response(400, text="DELETE requires a WHERE clause")
-        with self.assertLogs(M.log, level="ERROR"):
-            M.sync_subboxes_to_supabase([])
+        with self.assertLogs(M.log, level="ERROR"), self.assertRaises(RuntimeError):
+            M.sync_subboxes_to_supabase([{"a": 1}])
+        self.post.assert_not_called()
+
+    def test_delete_unexpected_success_status_still_stops(self):
+        # 2xx 이지만 200/204 가 아닌 경우(예: 202)도 확정 삭제가 아니므로 중단
+        self.delete.return_value = fake_response(202)
+        with self.assertLogs(M.log, level="ERROR"), self.assertRaises(RuntimeError):
+            M.sync_subboxes_to_supabase([{"a": 1}])
         self.post.assert_not_called()
 
     def test_insert_failure_raises(self):

@@ -99,14 +99,19 @@ def sync_subboxes_to_supabase(rows: list[dict]):
     headers = {**get_supabase_headers(include_json=True), "Prefer": "return=minimal"}
 
     # Clear old data
+    # PostgREST 는 필터 없는 DELETE 를 거부하므로 전체 행을 가리키는 필터(id >= 0, BIGSERIAL PK)를 붙인다.
+    # 삭제 실패 시 그대로 INSERT 하면 중복이 누적되므로 예외로 중단한다.
     log.info("Clearing old subbox data...")
     res = requests.delete(
         f"{SUPABASE_URL}/rest/v1/coin_sub_boxes",
+        params={"id": "gte.0"},
         headers=headers,
         timeout=60,
     )
-    if res.status_code != 204 and res.status_code != 200:
-        log.error(f"Failed to clear old data: {res.text}")
+    if res.status_code not in (200, 204):
+        log.error("Failed to clear old data (HTTP %s): %s", res.status_code, res.text)
+        res.raise_for_status()
+        raise RuntimeError(f"coin_sub_boxes 삭제 실패: HTTP {res.status_code}")
 
     if not rows:
         log.info("Supabase coin_sub_boxes 동기화 완료: 0행")
