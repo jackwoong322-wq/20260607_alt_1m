@@ -84,13 +84,13 @@
 ### STEP 5 — 보고서 & 마무리
 | 순서 | 작업 |
 |------|------|
-| 1 | /reports/#N.md 저장 |
+| 1 | /reports/YYYYMMDD_N.md 저장 (파일명·H1 제목 앞에 작성 일자) |
 | 2 | gh issue comment 등록 (보고서 동일 내용) |
 | 3 | 커밋: `git commit -m "... Closes #N"` |
 | 4 | 푸시 → PR 생성 → 머지 |
 
 > ✅ GATE 5
-> - [ ] /reports/#N.md 저장 완료
+> - [ ] /reports/YYYYMMDD_N.md 저장 완료 (일자 접두어 확인)
 > - [ ] gh issue comment 등록 완료
 > - [ ] PR 머지 완료
 > - 전체 완료 시 이슈 종료

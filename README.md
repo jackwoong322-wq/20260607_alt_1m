@@ -44,6 +44,26 @@ Binance 일봉(USDT 페어)을 수집해 BTC 사이클 템플릿 기준으로 �
 | 035 | `035_analyze_bear_subboxes.py` | 하락장 서브박스 통계 분석 | `coin_sub_boxes` (조회) |
 | 042 | `042_backtest_subbox_strategy.py` | 서브박스 하단 돌파 숏 전략 백테스트 | `coin_sub_boxes` (조회) |
 
+### Supabase 저장 방식
+021·031·034 는 공용 헬퍼 `lib/common/supabase_sync.replace_rows_by_key` 로 테이블을 교체한다. ("삭제 → 삽입" 방식은 쓰지 않는다)
+
+1. 범위(scope) 안의 기존 행을 `id + 키 컬럼`만 조회 (`order=id.asc`)
+2. 키가 같은 기존 행은 그 `id` 로 upsert(갱신), 없으면 insert
+3. 이번에 쓰이지 않은 기존 행만 `id=in.(...)` 로 삭제 (사라진 행 + 기존 중복)
+4. `count=exact` 로 행 수 검증 → 다르면 `SupabaseSyncError`
+
+| 스크립트 | 테이블 | 키 | 범위 |
+|---|---|---|---|
+| 021 | `alt_cycle_data` | coin_id, cycle_number, days_since_peak | 코인 1개 |
+| 021 | `alt_cycle_summary` | coin_id, cycle_number | 코인 1개 |
+| 031 | `coin_analysis_results` | coin_id, cycle_number, box_index | 실측 행(`is_prediction=0`) — 032 예측 행은 보존 |
+| 034 | `coin_sub_boxes` | coin_id, cycle_number, parent_box_index, sub_box_index | 전체 |
+
+- 쓰는 도중 실패해도 테이블이 비지 않는다 (최악의 경우 예전 행 일부가 남음). 실행 중에도 대시보드가 빈 데이터를 보지 않는다.
+- DB 스키마 변경 없이 기본 키(`id`)만 사용한다. 청크별 요청이라 완전한 트랜잭션은 아니며, 같은 스크립트를 동시에 실행하지 않는다.
+- anon 키에 해당 테이블의 SELECT·INSERT·UPDATE·DELETE 권한이 필요하다 (upsert 는 UPDATE 사용).
+- 012 는 `ohlcv` 의 고유 키 `(coin_id, date)` 로 upsert 한다. 032 는 아직 "삭제 → 삽입" 방식이다 (후속 과제, `reports/20261205_12.md`).
+
 ### 자동 실행 (GitHub Actions)
 | 워크플로 | 시각 (UTC / KST) | 실행 |
 |---|---|---|

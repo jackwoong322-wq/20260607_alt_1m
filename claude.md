@@ -59,13 +59,21 @@
 > ✅ GATE 4: 판단 완료 → STEP 5 진행
 
 ### STEP 5 — 보고서 & 마무리
-- /reports/#N.md 저장
+- /reports/YYYYMMDD_N.md 저장 (예: `reports/20261205_14.md`, 제목 `# YYYYMMDD Issue #N - ...`)
 - gh issue comment 등록
 - 커밋(Closes #N) → 푸시 → PR → 머지
 
 > ✅ GATE 5: 보고서 저장 / issue comment 등록 확인 후 PR 생성
 
 ---
+
+## 문서 파일 명명 규칙
+- 새로 만드는 문서 파일(`reports/`, `문서/` 등의 .md)은 **파일명 앞에 작성 일자 `YYYYMMDD_`** 를 붙인다
+  - 예: `reports/20261205_14.md`, `문서/20261205_화면_사양서_대시보드.md`
+- 문서 첫 제목(H1)도 일자로 시작한다: `# 20261205 Issue #14 - ...`
+- 일자는 작성일(KST) 기준. 기존 파일은 git 최초 추가일로 일괄 변경됨 (#14)
+- 예외: README.md, AGENTS.md, CLAUDE.md, *_rules.md 등 상시 갱신 문서, temp/ 작업 메모
+- (로컬 전용) PreToolUse 훅 `.claude/hooks/require-dated-doc.js` 가 일자 없는 새 문서 생성을 차단
 
 ## 파일 탐색
 - Grep 우선, 전체 읽기는 Grep 실패 시만 허용
