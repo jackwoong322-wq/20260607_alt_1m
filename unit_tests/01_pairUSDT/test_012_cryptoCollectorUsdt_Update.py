@@ -55,8 +55,17 @@ def test_012_main_returns_when_coin_table_is_empty(monkeypatch):
     module.main()
 
 
-def test_012_main_skips_already_up_to_date_coin(monkeypatch):
+def test_012_prev_date_goes_back_one_day():
     module = load_script_module("012_cryptoCollectorUsdt_Update.py")
+
+    assert module.prev_date("2026-04-01") == "2026-03-31"
+
+
+def test_012_main_refetches_from_day_before_last_date(monkeypatch):
+    # 054dd05: 마지막 저장일 전날부터 재수집 → 미완성으로 저장된 최근 캔들을 완성본으로 덮어씀
+    module = load_script_module("012_cryptoCollectorUsdt_Update.py")
+    fetch_calls = []
+    saved = []
 
     monkeypatch.setattr(module, "today_utc", lambda: "2026-04-01")
     monkeypatch.setattr(module, "get_supabase_client", lambda: object())
@@ -66,6 +75,36 @@ def test_012_main_skips_already_up_to_date_coin(monkeypatch):
         lambda _sb: [{"id": "bitcoin", "symbol": "BTC", "name": "Bitcoin", "rank": 1}],
     )
     monkeypatch.setattr(module, "get_last_date_supabase", lambda *_args: "2026-04-01")
+
+    def fake_fetch(symbol, from_date=None):
+        fetch_calls.append((symbol, from_date))
+        return [make_kline(1775001600000)]
+
+    def fake_save(_supabase, coin_id, rows):
+        saved.append((coin_id, rows))
+        return len(rows)
+
+    monkeypatch.setattr(module, "binance_fetch_klines", fake_fetch)
+    monkeypatch.setattr(module, "save_rows_supabase", fake_save)
+
+    module.main()
+
+    assert fetch_calls == [("BTC", "2026-03-31")]
+    assert [coin_id for coin_id, _rows in saved] == ["bitcoin"]
+
+
+def test_012_main_skips_when_refetch_start_is_after_today(monkeypatch):
+    # from_date(= last_date 전날) > today 인 경우만 건너뜀
+    module = load_script_module("012_cryptoCollectorUsdt_Update.py")
+
+    monkeypatch.setattr(module, "today_utc", lambda: "2026-04-01")
+    monkeypatch.setattr(module, "get_supabase_client", lambda: object())
+    monkeypatch.setattr(
+        module,
+        "get_coins_from_supabase",
+        lambda _sb: [{"id": "bitcoin", "symbol": "BTC", "name": "Bitcoin", "rank": 1}],
+    )
+    monkeypatch.setattr(module, "get_last_date_supabase", lambda *_args: "2026-04-03")
     monkeypatch.setattr(
         module,
         "binance_fetch_klines",
@@ -110,7 +149,8 @@ def test_012_main_fetches_full_binance_history_when_ohlcv_is_empty(monkeypatch):
     assert fetch_calls == [("ZEC", None)]
     assert len(saved) == 1
     assert saved[0][0] == "zcash"
-    assert [row["date"] for row in saved[0][1]] == ["2026-04-01"]
+    # 054dd05: 오늘(UTC) 미완성 캔들도 저장 (다음 실행에서 upsert 로 덮어씀)
+    assert [row["date"] for row in saved[0][1]] == ["2026-04-01", "2026-04-03"]
 
 
 def test_012_main_backfills_multiple_empty_ohlcv_coins(monkeypatch):
@@ -177,9 +217,11 @@ def test_012_fetch_binance_rows_sets_source_to_binance(monkeypatch):
     assert rows[0]["source"] == "binance"
 
 
-def test_012_main_does_not_save_when_only_today_candle_is_returned(monkeypatch):
+def test_012_main_saves_today_unfinished_candle(monkeypatch):
+    # 054dd05: 오늘 미완성 캔들만 반환돼도 저장 (다음 실행에서 완성본으로 덮어씀)
     module = load_script_module("012_cryptoCollectorUsdt_Update.py")
-    save_calls = []
+    fetch_calls = []
+    saved = []
 
     monkeypatch.setattr(module, "today_utc", lambda: "2026-04-03")
     monkeypatch.setattr(module, "get_supabase_client", lambda: object())
@@ -189,18 +231,19 @@ def test_012_main_does_not_save_when_only_today_candle_is_returned(monkeypatch):
         lambda _sb: [{"id": "zcash", "symbol": "ZEC", "name": "Zcash", "rank": 999}],
     )
     monkeypatch.setattr(module, "get_last_date_supabase", lambda *_args: "2026-04-02")
-    monkeypatch.setattr(
-        module,
-        "binance_fetch_klines",
-        lambda symbol, from_date=None: [make_kline(1775174400000)],
-    )
+    def fake_fetch(symbol, from_date=None):
+        fetch_calls.append((symbol, from_date))
+        return [make_kline(1775174400000)]
 
-    def fake_save(*_args):
-        save_calls.append(_args)
-        raise AssertionError("should not save today's unfinished candle")
+    def fake_save(_supabase, coin_id, rows):
+        saved.append((coin_id, rows))
+        return len(rows)
 
+    monkeypatch.setattr(module, "binance_fetch_klines", fake_fetch)
     monkeypatch.setattr(module, "save_rows_supabase", fake_save)
 
     module.main()
 
-    assert save_calls == []
+    assert fetch_calls == [("ZEC", "2026-04-01")]
+    assert len(saved) == 1
+    assert [row["date"] for row in saved[0][1]] == ["2026-04-03"]

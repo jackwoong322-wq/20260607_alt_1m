@@ -7,10 +7,11 @@ Tool-specific files (`.cursorrules`, `CLAUDE.md`, etc.) should stay thin and def
 
 ## Tech Stack
 
-- **Frontend**: React 18, Vite 5
+- **Frontend**: React 18, Vite 5, Node 24
   - `03_frontend/`: TypeScript + TSX
-  - `04_frontend_0222fb/`: JavaScript + JSX
-- **Backend**: Python 3.13, FastAPI, Uvicorn
+  - `04_frontend_0222fb/`: JavaScript + JSX (별도 저장소)
+- **Pipeline**: Python 3.11 (GitHub Actions), XGBoost, pandas
+- **Backend**: Python 3.13, FastAPI, Uvicorn (별도 저장소)
 - **Database/Auth**: Supabase Postgres, Supabase Auth, Edge Functions with Deno
 - **Infra**: Vercel (frontend), Render (backend), GitHub Actions (automation)
 
@@ -18,11 +19,18 @@ Tool-specific files (`.cursorrules`, `CLAUDE.md`, etc.) should stay thin and def
 
 ## Project Structure
 
+이 저장소:
+- `01_pairUSDT/`: Python scripts — Binance OHLCV 수집, 사이클 분석, 예측 (`lib/`, `tests/`)
 - `03_frontend/`: React 18 + Vite 5 (TypeScript) — Vercel 배포
-- `04_frontend_0222fb/`: React 18 + Vite 5 (JavaScript) — Vercel 배포
+- `unit_tests/`: 스크립트·회귀 테스트
+- `supabase/`: 테이블 스키마 SQL
+- `.github/workflows/`: 일일 파이프라인 (analyze 012→021→031, predict 032)
+
+별도 저장소 (이 저장소에 없음 — 아래 규칙은 해당 저장소 작업 시 적용):
 - `02_backend/`: FastAPI + Uvicorn — Render 배포 (`https://two0260317-alt.onrender.com`)
-- `01_pairUSDT/`: Python scripts — Binance OHLCV 수집, 사이클 분석, 예측
-- `supabase/functions/`: Supabase Edge Functions (Deno)
+- `04_frontend_0222fb/`: React 18 + Vite 5 (JavaScript) — Vercel 배포
+
+전체 파이프라인·실행·테스트 방법은 [README.md](README.md) 참조.
 - `reports/`: 작업 보고서
 - `temp/`: 임시 작업 파일 (이슈번호별 폴더)
 
