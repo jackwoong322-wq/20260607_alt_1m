@@ -21,7 +21,7 @@ def fake_response(status=200, payload=None, text=""):
 
     import requests
 
-    res = mock.Mock(status_code=status, text=text)
+    res = mock.Mock(status_code=status, text=text, ok=status < 400)
     res.json.return_value = payload if payload is not None else []
     if status >= 400:
         res.raise_for_status.side_effect = requests.HTTPError(f"HTTP {status}", response=res)

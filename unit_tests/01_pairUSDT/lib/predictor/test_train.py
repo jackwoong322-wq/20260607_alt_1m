@@ -8,17 +8,20 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-# xgboost 미설치 환경(로컬)에서도 import 가능하도록 stub — 테스트에서는 FakeModel 로 교체됨
-try:
-    import xgboost  # noqa: F401
-except ImportError:
-    sys.modules["xgboost"] = types.SimpleNamespace(XGBRegressor=object, XGBClassifier=object)
-
 from lib.common.config import (
     FEATURE_COLS, FEATURE_COLS_BEAR, FEATURE_COLS_BTC_REG, TARGET_DUR, TARGET_HI, TARGET_LO, TARGET_PHASE,
     XGB_REG_PARAMS, XGB_REG_PARAMS_BTC,
 )
-from lib.predictor import train as tr
+# xgboost 미설치 환경(로컬)에서만 import 동안 stub 주입 후 xgboost 키만 제거 (누수 방지)
+try:
+    import xgboost  # noqa: F401
+    from lib.predictor import train as tr
+except ImportError:
+    sys.modules["xgboost"] = types.SimpleNamespace(XGBRegressor=object, XGBClassifier=object)
+    try:
+        from lib.predictor import train as tr
+    finally:
+        sys.modules.pop("xgboost", None)
 
 ALL_COLS = sorted(set(FEATURE_COLS) | set(FEATURE_COLS_BEAR) | set(FEATURE_COLS_BTC_REG))
 
