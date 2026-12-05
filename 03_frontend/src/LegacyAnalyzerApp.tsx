@@ -130,7 +130,6 @@ export default function LegacyAnalyzerApp() {
 const styles: Record<string, CSSProperties> = {
   frame: {
     width: '100%',
-    height: '100vh',
     border: 'none',
     display: 'block',
     background: '#0b0e14',

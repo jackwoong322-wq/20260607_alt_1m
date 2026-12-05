@@ -128,6 +128,7 @@ Applies to `01_pairUSDT/`.
 - Add comments only for non-obvious logic.
 - 단위 테스트(QA) 환경이 없다면 작업을 시작하기 전에 반드시 사용자에게 테스트 환경 구축 여부를 먼저 묻고 대기할 것. 명시적으로 "테스트 생략"이라는 지시가 없는 한 임의로 테스트 단계를 건너뛰는 것을 엄격히 금지함.
 - GitHub 커밋 및 푸시(`git commit`, `git push`)는 반드시 사전에 사용자에게 명시적 허락을 구한 뒤 진행할 것.
+- 소스·하네스 변경 커밋은 제목과 본문을 함께 작성한다. 본문에는 변경 계기나 재현 조건, 원인, 변경 범위, 검증 결과를 남긴다. 형식은 `workflow_rules.md`의 커밋 메시지 규칙을 따른다.
 
 ---
 
@@ -161,6 +162,7 @@ Applies to `01_pairUSDT/` and `02_backend/`.
 
 - AGENTS.md is the single source of truth. Keep tool-specific files lightweight.
 - Claude Code workflow rules are in `CLAUDE.md`.
+- Codex uses the project hooks in `.codex/hooks.json`, ported from Claude Code. The Stop hook requires corresponding test changes and runs the configured checks for each changed area. Run `node --test .codex/hooks/tests/*.test.mjs` when changing the hooks.
 - Test rules are in `test_rules.md`.
 - Design rules & specs are in `design_rules.md` and `DESIGN.md`.
 - Workflow rules are in `workflow_rules.md`.
