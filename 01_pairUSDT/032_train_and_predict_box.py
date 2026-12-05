@@ -24,6 +24,7 @@ from lib.common.config import (
     TARGET_PHASE,
 )
 from lib.analyzer.db import setup_db
+from lib.common.supabase_sync import replace_rows
 from lib.predictor.data import (
     load_box_df,
     build_training_pairs,
@@ -163,47 +164,19 @@ def hydrate_stage_db_from_supabase(conn: Any):
     log.info("Supabase 데이터 적재 완료: coin_analysis_results=%d", len(box_rows))
 
 
-def _post_rows_supabase(table: str, rows: list[dict]):
-    if not rows:
-        return
-    headers = {**get_supabase_headers(include_json=True), "Prefer": "return=minimal"}
-    for i in range(0, len(rows), SUPABASE_PAGE_SIZE):
-        chunk = _normalize_rows(rows[i : i + SUPABASE_PAGE_SIZE])
-        res = requests.post(
-            f"{SUPABASE_URL}/rest/v1/{table}",
-            headers=headers,
-            json=chunk,
-            timeout=60,
-        )
-        if not res.ok:
-            body = (res.text or "")[:500]
-            raise requests.HTTPError(
-                f"Supabase insert failed for {table}: status={res.status_code}, body={body}",
-                response=res,
-            )
+# 예측 테이블별 행 키 (DB 고유 제약 없음). 키가 비었거나 중복이면 헬퍼가 append 방식으로 전환한다.
+PRED_BOX_KEY_COLS = ("coin_id", "cycle_number", "box_index", "phase")
+PRED_PATH_KEY_COLS = ("coin_id", "cycle_number", "scenario", "start_x", "end_x", "day_x")
+PRED_PEAK_KEY_COLS = ("coin_id", "cycle_number", "peak_type")
 
 
-def reset_predictions_supabase():
-    headers = {**get_supabase_headers(include_json=True), "Prefer": "return=minimal"}
-    requests.delete(
-        f"{SUPABASE_URL}/rest/v1/coin_analysis_results",
-        params={"is_prediction": "eq.1"},
-        headers=headers,
-        timeout=60,
-    ).raise_for_status()
-    requests.delete(
-        f"{SUPABASE_URL}/rest/v1/coin_prediction_paths",
-        params={"id": "gt.0"},
-        headers=headers,
-        timeout=60,
-    ).raise_for_status()
-    requests.delete(
-        f"{SUPABASE_URL}/rest/v1/coin_prediction_peaks",
-        params={"id": "gt.0"},
-        headers=headers,
-        timeout=60,
-    ).raise_for_status()
-    log.info("Supabase 예측 테이블 초기화 완료")
+def replace_prediction_table(table: str, rows: list[dict], key_cols: tuple, scope: dict | None = None) -> dict:
+    """예측 테이블 하나를 교체 (upsert → 미사용 행 삭제, 키가 깨끗하지 않으면 선삽입 → 옛 행 삭제).
+
+    예전 '세 테이블 전부 삭제 → 삽입' 방식은 삽입 실패 시 예측 데이터가 비고 실행 중 빈 구간이 생겼다.
+    NaN/inf 는 JSON 으로 보낼 수 없으므로 None 으로 정규화한다.
+    """
+    return replace_rows(SUPABASE_URL, SUPABASE_ANON_KEY, table, _normalize_rows(rows), key_cols, scope)
 
 
 def _prediction_rows_to_dicts(rows: list[tuple]) -> list[dict]:
@@ -568,14 +541,14 @@ def sync_predictions_to_supabase(
     _validate_prediction_dicts(pred_dicts, path_dicts, peak_dicts, observed_df)
     log_prediction_scenario_summary(pred_dicts, path_dicts, peak_dicts)
 
-    reset_predictions_supabase()
-    _post_rows_supabase("coin_analysis_results", pred_dicts)
+    # 실측 박스(is_prediction=0, 031 소유)는 scope 로 제외
+    replace_prediction_table("coin_analysis_results", pred_dicts, PRED_BOX_KEY_COLS, {"is_prediction": "eq.1"})
     log.info("coin_analysis_results 저장 완료: %d행", len(pred_dicts))
 
-    _post_rows_supabase("coin_prediction_paths", path_dicts)
+    replace_prediction_table("coin_prediction_paths", path_dicts, PRED_PATH_KEY_COLS)
     log.info("coin_prediction_paths 저장 완료: %d행", len(path_dicts))
 
-    _post_rows_supabase("coin_prediction_peaks", peak_dicts)
+    replace_prediction_table("coin_prediction_peaks", peak_dicts, PRED_PEAK_KEY_COLS)
     log.info("coin_prediction_peaks 저장 완료: %d행", len(peak_dicts))
 
     return pred_dicts

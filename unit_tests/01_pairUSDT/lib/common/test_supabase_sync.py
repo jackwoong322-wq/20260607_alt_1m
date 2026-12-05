@@ -173,5 +173,63 @@ class ReplaceRowsTest(SyncTestBase):
         self.assertEqual(len(self.rows("car")), 1500)
 
 
+    def test_existing_rows_with_empty_key_are_treated_as_stale(self):
+        # #16: DB 에 키가 비어 있는 옛 행이 있어도 오류 없이 삭제 대상으로 처리
+        self.make({"car": [{"id": 1, **_row("btc", 1, None)}, {"id": 2, **_row("btc", 1, 0)}]})
+        stats = ss.replace_rows_by_key(URL, KEY, "car", [_row("btc", 1, 0, hi=4.0)], KEYS)
+        self.assertEqual(stats, {"updated": 1, "inserted": 0, "deleted": 1})
+        self.assertEqual([(r["id"], r["hi"]) for r in self.rows("car")], [(2, 4.0)])
+
+
+class AppendAndAutoTest(SyncTestBase):
+    def test_keys_are_clean(self):
+        self.assertTrue(ss.keys_are_clean([_row("a", 1, 0), _row("a", 1, 1)], KEYS))
+        self.assertFalse(ss.keys_are_clean([_row("a", 1, 0), _row("a", 1, 0)], KEYS))
+        self.assertFalse(ss.keys_are_clean([_row("a", 1, None)], KEYS))
+        self.assertTrue(ss.keys_are_clean([], KEYS))
+
+    def test_append_inserts_new_then_deletes_old_within_scope(self):
+        self.make({"t": [{"id": 1, "coin_id": "a", "v": 1}, {"id": 2, "coin_id": "a", "v": 2}, {"id": 3, "coin_id": "b", "v": 3}]})
+        stats = ss.replace_rows_append(URL, KEY, "t", [{"coin_id": "a", "v": 9}] * 3, {"coin_id": "eq.a"})
+        self.assertEqual(stats, {"updated": 0, "inserted": 3, "deleted": 2})
+        rows = self.rows("t")
+        self.assertEqual(sorted(r["v"] for r in rows if r["coin_id"] == "a"), [9, 9, 9])
+        self.assertTrue(any(r["id"] == 3 for r in rows))
+        writes = [c[0] for c in self.fake.calls if c[0] in ("POST", "DELETE")]
+        self.assertEqual(writes, ["POST", "DELETE"])  # 선삽입 → 삭제
+
+    def test_append_with_empty_rows_clears_scope(self):
+        self.make({"t": [{"id": 1, "v": 1}]})
+        self.assertEqual(ss.replace_rows_append(URL, KEY, "t", []), {"updated": 0, "inserted": 0, "deleted": 1})
+        self.assertEqual(self.fake.tables["t"], [])
+
+    def test_append_insert_failure_keeps_old_rows(self):
+        self.make({"t": [{"id": 1, "v": 1}]})
+        self.fake.fail_post_after = 0
+        with self.assertRaises(ss.requests.HTTPError):
+            ss.replace_rows_append(URL, KEY, "t", [{"v": 2}])
+        self.assertEqual([r["id"] for r in self.fake.tables["t"]], [1])
+
+    def test_append_verification_failure(self):
+        self.make({"t": [{"id": 1, "v": 1}]})
+        self.fake.ignore_deletes = True
+        with self.assertLogs(ss.log, level="ERROR"), self.assertRaises(ss.SupabaseSyncError):
+            ss.replace_rows_append(URL, KEY, "t", [{"v": 2}])
+
+    def test_replace_rows_uses_upsert_when_keys_clean(self):
+        self.make({"car": [{"id": 5, **_row("btc", 1, 0)}]})
+        stats = ss.replace_rows(URL, KEY, "car", [_row("btc", 1, 0, hi=3.0)], KEYS)
+        self.assertEqual(stats["updated"], 1)
+        self.assertEqual(self.rows("car")[0]["id"], 5)
+
+    def test_replace_rows_falls_back_to_append_on_duplicate_keys(self):
+        self.make({"car": [{"id": 5, **_row("btc", 1, 0)}]})
+        with self.assertLogs(ss.log, level="WARNING") as cm:
+            stats = ss.replace_rows(URL, KEY, "car", [_row("btc", 1, 0), _row("btc", 1, 0)], KEYS)
+        self.assertIn("append", cm.output[0])
+        self.assertEqual(stats, {"updated": 0, "inserted": 2, "deleted": 1})
+        self.assertEqual(len(self.rows("car")), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

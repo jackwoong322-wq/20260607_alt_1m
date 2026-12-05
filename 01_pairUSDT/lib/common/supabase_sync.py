@@ -126,6 +126,66 @@ def _key_of(row: dict, key_cols: Sequence[str]) -> tuple:
     return key
 
 
+def _valid_key_or_none(row: dict, key_cols: Sequence[str]) -> tuple | None:
+    try:
+        return _key_of(row, key_cols)
+    except ValueError:
+        return None
+
+
+def keys_are_clean(rows: list[dict], key_cols: Sequence[str]) -> bool:
+    """모든 행의 키가 비어 있지 않고 서로 다르면 True (replace_rows_by_key 사용 가능)."""
+    keys = [_valid_key_or_none(r, key_cols) for r in rows]
+    return None not in keys and len(set(keys)) == len(keys)
+
+
+def replace_rows_append(
+    base_url: str,
+    api_key: str,
+    table: str,
+    rows: list[dict],
+    scope: dict | None = None,
+    *,
+    verify: bool = True,
+) -> dict:
+    """키 없이 scope 안의 행을 교체: 새 행 전부 삽입 → 이전 행 id 삭제 → 검증.
+
+    행을 구분할 키가 없거나 중복될 때 쓴다. 삽입과 삭제 사이에 잠깐 이전·새 행이 함께 보이지만
+    테이블이 비는 순간은 없다. 삽입 도중 실패하면 이전 행은 그대로 남는다.
+    """
+    old_ids = [r["id"] for r in fetch_all(base_url, api_key, table, "id", scope)]
+    if rows:
+        _post_chunks(base_url, api_key, table, rows, "return=minimal")
+    deleted = delete_ids(base_url, api_key, table, old_ids) if old_ids else 0
+
+    if verify:
+        actual = count_rows(base_url, api_key, table, scope)
+        if actual != len(rows):
+            log.error("%s 동기화 검증 실패: 기대 %d행, 실제 %d행 (scope=%s)", table, len(rows), actual, scope)
+            raise SupabaseSyncError(f"{table} 동기화 검증 실패: 기대 {len(rows)}행, 실제 {actual}행")
+
+    stats = {"updated": 0, "inserted": len(rows), "deleted": deleted}
+    log.info("%s 동기화 완료(append, scope=%s): %s", table, scope, stats)
+    return stats
+
+
+def replace_rows(
+    base_url: str,
+    api_key: str,
+    table: str,
+    rows: list[dict],
+    key_cols: Sequence[str],
+    scope: dict | None = None,
+    *,
+    verify: bool = True,
+) -> dict:
+    """키가 깨끗하면 replace_rows_by_key(upsert), 비거나 중복이면 replace_rows_append 로 교체."""
+    if keys_are_clean(rows, key_cols):
+        return replace_rows_by_key(base_url, api_key, table, rows, key_cols, scope, verify=verify)
+    log.warning("%s: 키(%s)가 비었거나 중복되어 append 방식으로 교체합니다", table, ", ".join(key_cols))
+    return replace_rows_append(base_url, api_key, table, rows, scope, verify=verify)
+
+
 def replace_rows_by_key(
     base_url: str,
     api_key: str,
@@ -148,7 +208,9 @@ def replace_rows_by_key(
     existing = fetch_all(base_url, api_key, table, ",".join(["id", *key_cols]), scope)
     id_by_key: dict[tuple, int] = {}
     for row in sorted(existing, key=lambda r: r["id"]):
-        id_by_key.setdefault(_key_of(row, key_cols), row["id"])  # 기존 중복은 가장 작은 id 만 유지
+        key = _valid_key_or_none(row, key_cols)
+        if key is not None:  # 키가 비어 있는 기존 행은 매칭 불가 → 아래에서 미사용 행으로 삭제
+            id_by_key.setdefault(key, row["id"])  # 기존 중복은 가장 작은 id 만 유지
 
     to_update, to_insert = [], []
     for row, key in zip(rows, new_keys):

@@ -42,8 +42,9 @@ def test_032_main_skips_publish_when_no_training_data(monkeypatch):
     monkeypatch.setitem(
         sys.modules, "duckdb", SimpleNamespace(connect=lambda database: fake_conn)
     )
+    # #16: reset(전체 삭제) 대신 테이블별 교체
     monkeypatch.setattr(
-        module, "reset_predictions_supabase", lambda: reset_calls.append(True)
+        module, "replace_prediction_table", lambda *args, **kwargs: reset_calls.append(True)
     )
     monkeypatch.setattr(module, "setup_stage_db_for_supabase", lambda _conn: None)
     monkeypatch.setattr(module, "hydrate_stage_db_from_supabase", lambda _conn: None)
@@ -149,11 +150,11 @@ def test_032_sync_validates_before_reset_insert_and_refresh(monkeypatch):
     module = load_script_module("032_train_and_predict_box.py")
     calls = []
 
-    monkeypatch.setattr(module, "reset_predictions_supabase", lambda: calls.append("reset"))
+    # #16: 전체 삭제→삽입 대신 테이블별 교체(upsert/선삽입 후 삭제)
     monkeypatch.setattr(
         module,
-        "_post_rows_supabase",
-        lambda table, rows: calls.append(("post", table, len(rows))),
+        "replace_prediction_table",
+        lambda table, rows, keys, scope=None: calls.append(("replace", table, len(rows), scope)),
     )
     monkeypatch.setattr(
         module,
@@ -170,10 +171,9 @@ def test_032_sync_validates_before_reset_insert_and_refresh(monkeypatch):
 
     assert result[0]["result"] == "PRED_BEAR_ACTIVE"
     assert calls == [
-        "reset",
-        ("post", "coin_analysis_results", 1),
-        ("post", "coin_prediction_paths", 1),
-        ("post", "coin_prediction_peaks", 1),
+        ("replace", "coin_analysis_results", 1, {"is_prediction": "eq.1"}),
+        ("replace", "coin_prediction_paths", 1, None),
+        ("replace", "coin_prediction_peaks", 1, None),
         "refresh",
     ]
 
@@ -185,8 +185,7 @@ def test_032_validation_failure_blocks_reset_insert_and_refresh(monkeypatch):
     bad[10] = 50.0
     bad[11] = 60.0
 
-    monkeypatch.setattr(module, "reset_predictions_supabase", lambda: calls.append("reset"))
-    monkeypatch.setattr(module, "_post_rows_supabase", lambda *args, **kwargs: calls.append("post"))
+    monkeypatch.setattr(module, "replace_prediction_table", lambda *args, **kwargs: calls.append("replace"))
     monkeypatch.setattr(
         module,
         "refresh_dashboard_cache_after_save",
@@ -212,8 +211,7 @@ def test_032_sync_skips_publish_when_prediction_rows_empty(monkeypatch):
     module = load_script_module("032_train_and_predict_box.py")
     calls = []
 
-    monkeypatch.setattr(module, "reset_predictions_supabase", lambda: calls.append("reset"))
-    monkeypatch.setattr(module, "_post_rows_supabase", lambda *args, **kwargs: calls.append("post"))
+    monkeypatch.setattr(module, "replace_prediction_table", lambda *args, **kwargs: calls.append("replace"))
     monkeypatch.setattr(
         module,
         "refresh_dashboard_cache_after_save",
