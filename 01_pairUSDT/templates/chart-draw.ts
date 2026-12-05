@@ -17,6 +17,7 @@ import { addBollingerBandsSeries } from './chart-series-bb.js';
 import { updateLegend, updateStats } from './chart-render-legend-stats.js';
 import { clearBearBullLabels, clearBoxMarks } from './chart-render-overlays.js';
 import { getCycleStatus } from './chart-lazy-load.js';
+import { updateCycleTimeAxis } from './chart-render-init.js';
 
 declare const ALL_DATA: any;
 
@@ -196,6 +197,7 @@ export function drawChart(state: ChartState = chartState): void {
 
   updateLegend(legendItems);
   updateStats();
+  updateCycleTimeAxis(state);
   state.chart.timeScale().fitContent();
 }
 

@@ -251,6 +251,20 @@ async function fetchAllRows(query: any) {
     return allData;
 }
 
+export async function fetchPriceCandles(coinId: string, signal: AbortSignal) {
+    if (!isSupabaseConfigured) {
+        throw new Error('Price data is unavailable.');
+    }
+    const { data, error } = await supabase.from('ohlcv')
+        .select('date, open, high, low, close')
+        .eq('coin_id', coinId)
+        .order('date', { ascending: false })
+        .limit(90)
+        .abortSignal(signal);
+    if (error) throw new Error(error.message);
+    return data ?? [];
+}
+
 // Memory caches
 let manifestCache: any = null;
 let defaultCoinId: string | null = null;

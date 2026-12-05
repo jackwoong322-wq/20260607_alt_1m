@@ -24,6 +24,10 @@
   </aside>
 
   <main class="main">
+    <div class="chart-view-tabs" role="tablist" aria-label="Chart view">
+      <button id="cycleViewTab" type="button" role="tab" aria-controls="cycleChartPanel" aria-selected="true">Cycle</button>
+      <button id="priceViewTab" type="button" role="tab" aria-controls="priceChartPanel" aria-selected="false" tabindex="-1">Price</button>
+    </div>
     <div class="chart-toolbar">
       <span class="toolbar-label">CYCLES:</span>
       <div class="cycle-toggles" id="cycleToggles"></div>
@@ -43,13 +47,27 @@
       </div>
     </div>
 
-    <div class="chart-area">
+    <div class="chart-area" id="cycleChartPanel" role="tabpanel" aria-labelledby="cycleViewTab">
       <div id="chart"></div>
       <div class="legend" id="legend" style="display:none"></div>
       <div id="bearBullOverlay" class="overlay-layer"></div>
       <div id="boxMarksOverlay" class="overlay-layer overlay-marks"></div>
       <div id="crosshairTooltip"></div>
     </div>
+
+    <section class="price-chart-panel" id="priceChartPanel" role="tabpanel" aria-labelledby="priceViewTab" hidden>
+      <div class="price-chart-toolbar">
+        <select id="priceCoin" aria-label="Price chart coin"></select>
+        <span>1D · USDT</span>
+      </div>
+      <div class="price-chart-workspace">
+        <div id="priceChart" aria-label="Daily OHLC chart"></div>
+        <div class="price-chart-message" id="priceChartMessage" hidden>
+          <span id="priceChartStatus" role="status"></span>
+          <button id="retryPriceChart" type="button">Retry</button>
+        </div>
+      </div>
+    </section>
 
     <div class="stats-bar" id="statsBar"></div>
   </main>
@@ -151,11 +169,23 @@ const { setupMobileChartControls } = await import(
 );
 setupMobileChartControls(document);
 await window.__loadLegacyChartData();
-await import(
-  location.protocol === 'file:'
-    ? './dist/chart.js?v=1778110154'
-    : '/legacy/dist/chart.js?v=1778110154'
-);
+const legacyPath = location.protocol === 'file:' ? '.' : '/legacy';
+await import(`${legacyPath}/dist/chart.js?v=1778110154`);
+const [{ setupMobilePriceChart }, { chartState }, { getManifestCoins }] = await Promise.all([
+  import(`${legacyPath}/mobile-price-chart.mjs`),
+  import(`${legacyPath}/dist/chart-logic.js`),
+  import(`${legacyPath}/dist/chart-lazy-load.js`),
+]);
+setupMobilePriceChart(document, {
+  charts: LightweightCharts,
+  coins: getManifestCoins(),
+  selectedCoin: () => chartState.selectedCoins[0],
+  loadCandles: (coinId, signal) => {
+    const load = window.parent.__fetchPriceCandles_frontend;
+    if (!load) throw new Error('Price data is unavailable.');
+    return load(coinId, signal);
+  },
+});
 </script>
 </body>
 </html>

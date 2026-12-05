@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { fetchDashboardManifest, fetchDashboardInitialData, fetchCycleData } from './lib/dataFetcher'
+import { fetchDashboardManifest, fetchDashboardInitialData, fetchCycleData, fetchPriceCandles } from './lib/dataFetcher'
+
+declare global {
+  interface Window {
+    __fetchPriceCandles_frontend?: typeof fetchPriceCandles
+  }
+}
 
 const BASE_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
@@ -56,6 +62,7 @@ export default function LegacyAnalyzerApp() {
     ;(window as any).__fetchCycleData_frontend = fetchCycleData
     ;(window as any).__fetchDashboardManifest_frontend = fetchDashboardManifest
     ;(window as any).__fetchDashboardInitialData_frontend = fetchDashboardInitialData
+    window.__fetchPriceCandles_frontend = fetchPriceCandles
 
     async function load() {
       setLoading(true)
@@ -91,6 +98,7 @@ export default function LegacyAnalyzerApp() {
 
     return () => {
       cancelled = true
+      delete window.__fetchPriceCandles_frontend
     }
   }, [])
 

@@ -48,6 +48,7 @@ Applies to `03_frontend/` and `04_frontend_0222fb/`.
 - Frontend environment variables must use the `VITE_` prefix.
 - Legacy analyzer assets live under `public/legacy/` and should be treated as production assets.
 - `03_frontend/` specific: keep aligned with legacy analyzer UI (`01_pairUSDT/033_visualizer_html.py`).
+- Mobile chart changes must preserve date and price axis legibility and keep cycle comparisons aligned by days since peak.
 
 ---
 
