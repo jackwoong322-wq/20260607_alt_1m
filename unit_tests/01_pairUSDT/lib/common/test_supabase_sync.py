@@ -83,6 +83,19 @@ class FetchAndDeleteTest(SyncTestBase):
         self.make({"t": [{"id": 3}, {"id": 1}, {"id": 2}]})
         self.assertEqual([r["id"] for r in ss.fetch_all(URL, KEY, "t", "id")], [1, 2, 3])
 
+    def test_caller_order_gets_id_tiebreaker(self):
+        # #16 리뷰: 호출자 정렬(coin_id 등)이 고유하지 않으면 페이지 순서가 흔들림 → id 를 마지막 기준으로 추가
+        self.make({"t": [{"id": i, "coin_id": "a"} for i in range(1, 251)]})
+        self.fake.page_size = 100
+        rows = ss.fetch_all(URL, KEY, "t", "id", {"order": "coin_id.asc"})
+        self.assertEqual([r["id"] for r in rows], list(range(1, 251)))
+        self.assertEqual(self.fake.calls[0][2]["order"], "coin_id.asc,id.asc")
+
+    def test_caller_order_with_id_is_kept(self):
+        self.make({"t": [{"id": 1}]})
+        ss.fetch_all(URL, KEY, "t", "id", {"order": "id.desc"})
+        self.assertEqual(self.fake.calls[0][2]["order"], "id.desc")
+
     def test_count_rows_uses_exact_count(self):
         self.make({"t": [{"id": i, "coin_id": "a" if i % 2 else "b"} for i in range(1, 11)]})
         self.assertEqual(ss.count_rows(URL, KEY, "t"), 10)
@@ -195,6 +208,33 @@ class ReplaceRowsTest(SyncTestBase):
         self.assertIn("비어 있는 기존 행 1개", cm.output[0])
         self.assertEqual(stats, {"updated": 1, "inserted": 0, "deleted": 1})
         self.assertEqual([(r["id"], r["hi"]) for r in self.rows("car")], [(2, 4.0)])
+
+
+class NonFiniteTest(SyncTestBase):
+    def test_nan_rejected_by_default_before_any_request(self):
+        # #16 리뷰: 021/031/034 는 NaN 이 조용히 null 로 저장되지 않도록 기본 거부
+        self.make({})
+        for fn in (lambda r: ss.replace_rows_by_key(URL, KEY, "car", r, KEYS),
+                   lambda r: ss.replace_rows_append(URL, KEY, "car", r),
+                   lambda r: ss.replace_rows(URL, KEY, "car", r, KEYS)):
+            with self.assertRaises(ValueError) as err:
+                fn([_row("btc", 1, 0, hi=float("nan"))])
+            self.assertIn("hi", str(err.exception))
+        self.assertEqual(self.fake.calls, [])
+
+    def test_nan_to_null_opt_in(self):
+        self.make({})
+        ss.replace_rows(URL, KEY, "car", [_row("btc", 1, 0, hi=np.float64("inf"))], KEYS, nan_to_null=True)
+        self.assertIsNone(self.rows("car")[0]["hi"])
+        ss.replace_rows_append(URL, KEY, "t2", [{"v": float("nan")}], nan_to_null=True)
+        self.assertIsNone(self.fake.tables["t2"][0]["v"])
+
+    def test_select_error_includes_body(self):
+        res = mock.Mock(ok=False, status_code=400, text='{"message":"column car.box_idx does not exist"}')
+        with mock.patch.object(ss.requests, "get", return_value=res):
+            with self.assertRaises(ss.requests.HTTPError) as err:
+                ss.fetch_all(URL, KEY, "car", "id")
+        self.assertIn("box_idx", str(err.exception))
 
 
 class AppendAndAutoTest(SyncTestBase):

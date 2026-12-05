@@ -24,7 +24,7 @@ from lib.common.config import (
     TARGET_PHASE,
 )
 from lib.analyzer.db import setup_db
-from lib.common.supabase_sync import replace_rows
+from lib.common.supabase_sync import fetch_all, replace_rows
 from lib.predictor.data import (
     load_box_df,
     build_training_pairs,
@@ -51,7 +51,6 @@ from lib.predictor.predict import (
 
 log = logging.getLogger(__name__)
 
-SUPABASE_PAGE_SIZE = 1000
 DASHBOARD_CACHE_REFRESH_URL_ENV = "DASHBOARD_CACHE_REFRESH_URL"
 DASHBOARD_CACHE_REFRESH_SECRET_ENV = "DASHBOARD_CACHE_REFRESH_SECRET"
 
@@ -65,50 +64,11 @@ class PredictionValidationError(ValueError):
     """Raised when generated box scenarios violate chart-facing invariants."""
 
 
-def get_supabase_headers(include_json: bool = False) -> dict:
-    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
-        raise ValueError("SUPABASE_URL/SUPABASE_ANON_KEY가 설정되지 않았습니다.")
-    headers = {
-        "apikey": SUPABASE_ANON_KEY,
-        "Authorization": f"Bearer {SUPABASE_ANON_KEY}",
-    }
-    if include_json:
-        headers["Content-Type"] = "application/json"
-    return headers
-
-
 def fetch_all_supabase(
     table: str, select_cols: str, extra_params: dict | None = None
 ) -> list[dict]:
-    rows = []
-    offset = 0
-    headers = get_supabase_headers()
-
-    while True:
-        params = {"select": select_cols}
-        if extra_params:
-            params.update(extra_params)
-
-        page_headers = {
-            **headers,
-            "Range-Unit": "items",
-            "Range": f"{offset}-{offset + SUPABASE_PAGE_SIZE - 1}",
-        }
-        res = requests.get(
-            f"{SUPABASE_URL}/rest/v1/{table}",
-            params=params,
-            headers=page_headers,
-            timeout=60,
-        )
-        res.raise_for_status()
-
-        batch = res.json()
-        rows.extend(batch)
-        if len(batch) < SUPABASE_PAGE_SIZE:
-            break
-        offset += SUPABASE_PAGE_SIZE
-
-    return rows
+    """공용 헬퍼 fetch_all 사용 (id 정렬·빈 페이지까지 조회 — 서버 max-rows 가 작아도 누락 없음)."""
+    return fetch_all(SUPABASE_URL, SUPABASE_ANON_KEY, table, select_cols, extra_params)
 
 
 def setup_stage_db_for_supabase(conn: Any):
@@ -154,7 +114,8 @@ def hydrate_stage_db_from_supabase(conn: Any):
 
 # 예측 테이블별 행 키 (DB 고유 제약 없음). 키가 비었거나 중복이면 헬퍼가 append 방식으로 전환한다.
 PRED_BOX_KEY_COLS = ("coin_id", "cycle_number", "box_index", "phase")
-PRED_PATH_KEY_COLS = ("coin_id", "cycle_number", "scenario", "start_x", "end_x", "day_x")
+# day_x(사이클 기준 일자)는 실행마다 거의 고정 → 매칭률이 높아 upsert 위주로 동작 (start_x/end_x 는 매일 변해 키에서 제외)
+PRED_PATH_KEY_COLS = ("coin_id", "cycle_number", "scenario", "day_x")
 PRED_PEAK_KEY_COLS = ("coin_id", "cycle_number", "peak_type")
 
 
@@ -162,9 +123,9 @@ def replace_prediction_table(table: str, rows: list[dict], key_cols: tuple, scop
     """예측 테이블 하나를 교체 (upsert → 미사용 행 삭제, 키가 깨끗하지 않으면 선삽입 → 옛 행 삭제).
 
     예전 '세 테이블 전부 삭제 → 삽입' 방식은 삽입 실패 시 예측 데이터가 비고 실행 중 빈 구간이 생겼다.
-    NaN/inf → None 정규화와 실패 시 응답 본문 포함 오류는 공용 헬퍼가 처리한다.
+    예측값의 NaN/inf 는 기존 032 동작대로 null 로 저장한다 (nan_to_null=True).
     """
-    return replace_rows(SUPABASE_URL, SUPABASE_ANON_KEY, table, rows, key_cols, scope)
+    return replace_rows(SUPABASE_URL, SUPABASE_ANON_KEY, table, rows, key_cols, scope, nan_to_null=True)
 
 
 def _prediction_rows_to_dicts(rows: list[tuple]) -> list[dict]:
@@ -529,7 +490,12 @@ def sync_predictions_to_supabase(
     _validate_prediction_dicts(pred_dicts, path_dicts, peak_dicts, observed_df)
     log_prediction_scenario_summary(pred_dicts, path_dicts, peak_dicts)
 
-    # 실측 박스(is_prediction=0, 031 소유)는 scope 로 제외
+    # 실측 박스(is_prediction=0, 031 소유)는 scope 로 제외 — scope 밖 행이 섞이면 검증 실패·031 영역 오염
+    not_pred = [d for d in pred_dicts if d.get("is_prediction") != 1]
+    if not_pred:
+        raise PredictionValidationError(
+            f"prediction rows must have is_prediction=1: {len(not_pred)} rows (e.g. box={not_pred[0].get('box_index')})"
+        )
     replace_prediction_table("coin_analysis_results", pred_dicts, PRED_BOX_KEY_COLS, {"is_prediction": "eq.1"})
     log.info("coin_analysis_results 저장 완료: %d행", len(pred_dicts))
 

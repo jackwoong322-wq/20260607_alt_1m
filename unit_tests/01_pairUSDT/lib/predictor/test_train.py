@@ -12,14 +12,16 @@ from lib.common.config import (
     FEATURE_COLS, FEATURE_COLS_BEAR, FEATURE_COLS_BTC_REG, TARGET_DUR, TARGET_HI, TARGET_LO, TARGET_PHASE,
     XGB_REG_PARAMS, XGB_REG_PARAMS_BTC,
 )
-# xgboost 미설치 환경(로컬)에서만 import 동안 stub 주입 — 종료 후 sys.modules 원복 (누수 방지)
+# xgboost 미설치 환경(로컬)에서만 import 동안 stub 주입 후 xgboost 키만 제거 (누수 방지)
 try:
     import xgboost  # noqa: F401
-    _stub = {}
-except ImportError:
-    _stub = {"xgboost": types.SimpleNamespace(XGBRegressor=object, XGBClassifier=object)}
-with mock.patch.dict(sys.modules, _stub):
     from lib.predictor import train as tr
+except ImportError:
+    sys.modules["xgboost"] = types.SimpleNamespace(XGBRegressor=object, XGBClassifier=object)
+    try:
+        from lib.predictor import train as tr
+    finally:
+        sys.modules.pop("xgboost", None)
 
 ALL_COLS = sorted(set(FEATURE_COLS) | set(FEATURE_COLS_BEAR) | set(FEATURE_COLS_BTC_REG))
 

@@ -12,14 +12,17 @@ from script_loader import load_script_module  # noqa: E402
 
 from lib.common import supabase_sync  # noqa: E402
 
-# xgboost 미설치 환경에서만 로드 동안 stub 주입 — patch.dict 로 종료 후 sys.modules 원복 (다른 테스트로 누수 방지)
+# xgboost 미설치 환경에서만 로드 동안 stub 주입 후 xgboost 키만 제거 (다른 테스트로 누수 방지).
+# patch.dict 는 블록 안에서 import 된 lib 모듈까지 지워 재import 문제를 만들므로 쓰지 않는다.
 try:
     import xgboost  # noqa: F401
-    _stub = {}
-except ImportError:
-    _stub = {"xgboost": types.SimpleNamespace(XGBRegressor=object, XGBClassifier=object)}
-with mock.patch.dict(sys.modules, _stub):
     M = load_script_module("032_train_and_predict_box.py")
+except ImportError:
+    sys.modules["xgboost"] = types.SimpleNamespace(XGBRegressor=object, XGBClassifier=object)
+    try:
+        M = load_script_module("032_train_and_predict_box.py")
+    finally:
+        sys.modules.pop("xgboost", None)
 
 
 def _box(idx, phase="BEAR", hi=50.0, pred=1):
@@ -70,6 +73,53 @@ class Replace032Test(unittest.TestCase):
         with self.assertRaises(supabase_sync.requests.HTTPError):
             M.replace_prediction_table("coin_prediction_peaks", [{"coin_id": "btc", "cycle_number": 5, "peak_type": "BOTTOM"}], M.PRED_PEAK_KEY_COLS)
         self.assertEqual([r["id"] for r in self.fake.tables["coin_prediction_peaks"]], [20])
+
+    def test_path_key_ignores_shifting_start_end(self):
+        # #16 리뷰: start_x/end_x 는 매일 변함 → 키에서 제외해 같은 day_x 는 같은 id 로 갱신
+        M.replace_prediction_table("coin_prediction_paths", [_path(11, value=5.0, start_x=12, end_x=30)], M.PRED_PATH_KEY_COLS)
+        rows = self.fake.tables["coin_prediction_paths"]
+        self.assertEqual([(r["id"], r["day_x"], r["start_x"], r["value"]) for r in rows], [(10, 11, 12, 5.0)])
+
+    def test_sync_rejects_non_prediction_rows_before_writing(self):
+        rows = [{**M._prediction_rows_to_dicts([tuple([None] * 30)])[0], "is_prediction": 0}]
+        with mock.patch.object(M, "_validate_prediction_dicts"), mock.patch.object(M, "log_prediction_scenario_summary"):
+            with self.assertRaises(M.PredictionValidationError):
+                with mock.patch.object(M, "_prediction_rows_to_dicts", return_value=rows):
+                    M.sync_predictions_to_supabase([("x",)], [], [])
+        self.assertFalse(any(c[0] in ("POST", "DELETE") for c in self.fake.calls))
+
+    def test_fetch_all_supabase_delegates_to_helper_with_order(self):
+        rows = M.fetch_all_supabase("coin_analysis_results", "id,box_index", {"is_prediction": "eq.0"})
+        self.assertEqual([r["id"] for r in rows], [1])
+        get = [c for c in self.fake.calls if c[0] == "GET"][0]
+        self.assertEqual(get[2]["order"], "id.asc")
+
+    def test_hydrate_loads_all_observed_rows_even_with_small_server_pages(self):
+        # 032 학습 입력 적재: 서버 max-rows(100) < 1000 이어도 실측 행 전부 적재, 예측 행·모르는 컬럼 제외
+        import sqlite3
+        from lib.analyzer.db import setup_db
+
+        observed = [{"id": 100 + i, **_box(i, pred=0), "symbol": "BTC", "cycle_name": "C5", "result": "DOWN",
+                     "start_x": i, "end_x": i + 1, "lo": 1.0, "duration": 2, "range_pct": 1.0, "unknown_col": "x"}
+                    for i in range(250)]
+        self.fake.tables["coin_analysis_results"] = observed + [{"id": 999, **_box(7, pred=1)}]
+        self.fake.page_size = 100
+        conn = sqlite3.connect(":memory:")
+        setup_db(conn)
+        M.hydrate_stage_db_from_supabase(conn)
+        n, preds = conn.execute("SELECT COUNT(*), SUM(is_prediction) FROM coin_analysis_results").fetchone()
+        self.assertEqual((n, preds), (250, 0))
+        conn.close()
+
+    def test_insert_dict_rows_skips_empty_and_unknown_columns(self):
+        import sqlite3
+        conn = sqlite3.connect(":memory:")
+        conn.execute("CREATE TABLE t (a INTEGER, b TEXT)")
+        M._insert_dict_rows(conn, "t", [])
+        M._insert_dict_rows(conn, "t", [{"zzz": 1}])
+        M._insert_dict_rows(conn, "t", [{"a": 1, "zzz": 2}, {"a": 2, "b": "x"}])
+        self.assertEqual(conn.execute("SELECT a, b FROM t ORDER BY a").fetchall(), [(1, None), (2, "x")])
+        conn.close()
 
     def test_no_unfiltered_or_bulk_delete(self):
         M.replace_prediction_table("coin_prediction_paths", [_path(11)], M.PRED_PATH_KEY_COLS)

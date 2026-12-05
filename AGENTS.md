@@ -82,7 +82,8 @@ Applies to `02_backend/`.
 - **금지**: 필터 없는 `DELETE /rest/v1/<table>` (PostgREST 가 거부한다). 삭제는 `id=in.(...)` 처럼 대상을 지정한다.
 - 키가 비거나 중복될 수 있는 테이블(예: 032 예측 경로)은 `replace_rows` 를 쓴다 — 키가 깨끗하면 upsert, 아니면 선삽입 후 삭제로 자동 전환.
 - 고유 제약이 있는 테이블에 단순 추가·갱신만 할 때는 `on_conflict` upsert 도 허용 (예: 012 `ohlcv` 의 `coin_id,date`).
-- 새 행의 키는 비어 있거나(None/NaN) 중복되면 안 된다 — 헬퍼가 쓰기 전에 `ValueError` 로 막는다.
+- `replace_rows_by_key` 는 새 행의 키가 비었거나(None/NaN) 중복되면 쓰기 전에 `ValueError` 로 막는다. `replace_rows` 는 이 경우 경고 후 append 로 전환한다 (상류 데이터 확인 필요).
+- 값에 NaN/inf 가 있으면 기본적으로 쓰기 전에 `ValueError` — 의도적으로 null 저장이 필요할 때만 `nan_to_null=True` (예: 032 예측값).
 - 테스트는 `unit_tests/01_pairUSDT/fake_postgrest.py`(메모리 PostgREST)로 실제 교체 결과와 "쓰기 실패 시 기존 행 유지"를 검증한다.
 
 ---

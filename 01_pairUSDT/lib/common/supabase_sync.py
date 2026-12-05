@@ -44,7 +44,10 @@ def headers(api_key: str, *, include_json: bool = False, prefer: str | None = No
 
 
 def normalize_value(v):
-    """numpy 스칼라 → 파이썬 기본형, NaN/inf → None (JSON 직렬화·키 비교용)."""
+    """numpy 스칼라 → 파이썬 기본형, NaN/inf → None (JSON 직렬화·키 비교용).
+
+    NaN/inf 행은 기본적으로 쓰기 전에 _check_finite 로 거부되고, nan_to_null=True 일 때만 여기서 null 로 바뀐다.
+    """
     if isinstance(v, np.generic):
         v = v.item()
     if isinstance(v, float) and not math.isfinite(v):
@@ -75,6 +78,8 @@ def fetch_all(base_url: str, api_key: str, table: str, select: str, params: dict
     rows: list[dict] = []
     offset = 0
     query = {"select": select, "order": "id.asc", **(params or {})}
+    if not any(part.strip().startswith("id.") for part in query["order"].split(",")):
+        query["order"] += ",id.asc"  # 호출자 정렬이 고유하지 않아도 페이지 순서가 고정되도록 id 를 마지막 기준으로
     while True:
         page_headers = {
             **headers(api_key),
@@ -82,7 +87,7 @@ def fetch_all(base_url: str, api_key: str, table: str, select: str, params: dict
             "Range": f"{offset}-{offset + PAGE_SIZE - 1}",
         }
         res = requests.get(_table_url(base_url, table), params=query, headers=page_headers, timeout=60)
-        res.raise_for_status()
+        _raise_for_status(res, table, "select")
         batch = res.json()
         if not batch:
             return rows
@@ -98,12 +103,26 @@ def count_rows(base_url: str, api_key: str, table: str, params: dict | None = No
         headers={**headers(api_key), "Prefer": "count=exact"},
         timeout=60,
     )
-    res.raise_for_status()
+    _raise_for_status(res, table, "count")
     content_range = res.headers.get("Content-Range", "")
     total = content_range.rsplit("/", 1)[-1]
     if not total.isdigit():
         raise SupabaseSyncError(f"{table} 행 수 확인 실패: Content-Range={content_range!r}")
     return int(total)
+
+
+def _is_non_finite(v) -> bool:
+    if isinstance(v, np.generic):
+        v = v.item()
+    return isinstance(v, float) and not math.isfinite(v)
+
+
+def _check_finite(table: str, rows: list[dict]) -> None:
+    """NaN/inf 가 있으면 쓰기 전에 오류 (조용히 null 로 저장되어 데이터 문제가 감춰지는 것 방지)."""
+    for i, row in enumerate(rows):
+        bad = [k for k, v in row.items() if _is_non_finite(v)]
+        if bad:
+            raise ValueError(f"{table}: {i}번째 행에 NaN/inf 값 {bad} — 의도한 것이면 nan_to_null=True")
 
 
 def _post_chunks(base_url: str, api_key: str, table: str, rows: list[dict], prefer: str) -> None:
@@ -167,12 +186,15 @@ def replace_rows_append(
     scope: dict | None = None,
     *,
     verify: bool = True,
+    nan_to_null: bool = False,
 ) -> dict:
     """키 없이 scope 안의 행을 교체: 새 행 전부 삽입 → 이전 행 id 삭제 → 검증.
 
     행을 구분할 키가 없거나 중복될 때 쓴다. 삽입과 삭제 사이에 잠깐 이전·새 행이 함께 보이지만
     테이블이 비는 순간은 없다. 삽입 도중 실패하면 이전 행은 그대로 남는다.
     """
+    if not nan_to_null:
+        _check_finite(table, rows)
     old_ids = [r["id"] for r in fetch_all(base_url, api_key, table, "id", scope)]
     if rows:
         _post_chunks(base_url, api_key, table, rows, "return=minimal")
@@ -195,16 +217,17 @@ def replace_rows(
     scope: dict | None = None,
     *,
     verify: bool = True,
+    nan_to_null: bool = False,
 ) -> dict:
     """키가 깨끗하면 replace_rows_by_key(upsert), 비거나 중복이면 replace_rows_append 로 교체."""
     if keys_are_clean(rows, key_cols):
-        return replace_rows_by_key(base_url, api_key, table, rows, key_cols, scope, verify=verify)
+        return replace_rows_by_key(base_url, api_key, table, rows, key_cols, scope, verify=verify, nan_to_null=nan_to_null)
     keys = [_valid_key_or_none(r, key_cols) for r in rows]
     empty = keys.count(None)
     dup = len(keys) - empty - len({k for k in keys if k is not None})
     log.warning("%s: 키(%s) 빈 값 %d개·중복 %d개 → append 방식으로 교체합니다 (상류 데이터 확인 필요)",
                 table, ", ".join(key_cols), empty, dup)
-    return replace_rows_append(base_url, api_key, table, rows, scope, verify=verify)
+    return replace_rows_append(base_url, api_key, table, rows, scope, verify=verify, nan_to_null=nan_to_null)
 
 
 def replace_rows_by_key(
@@ -216,12 +239,15 @@ def replace_rows_by_key(
     scope: dict | None = None,
     *,
     verify: bool = True,
+    nan_to_null: bool = False,
 ) -> dict:
     """scope 안의 행을 rows 로 교체 (upsert → 미사용 행 삭제 → 검증).
 
     rows 의 모든 행은 같은 컬럼 구성이어야 하며 key_cols 조합이 서로 달라야 한다.
     반환: {"updated": n, "inserted": n, "deleted": n}
     """
+    if not nan_to_null:
+        _check_finite(table, rows)
     new_keys = [_key_of(r, key_cols) for r in rows]
     if len(set(new_keys)) != len(new_keys):
         raise ValueError(f"{table}: 새 행에 중복 키가 있습니다 ({', '.join(key_cols)})")

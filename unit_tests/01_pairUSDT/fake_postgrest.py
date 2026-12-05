@@ -40,8 +40,11 @@ class FakePostgrest:
     def get(self, url, params=None, headers=None, timeout=None):
         self.calls.append(("GET", self._table(url), params))
         rows = [r for r in self.tables.get(self._table(url), []) if _match(r, params)]
-        if (params or {}).get("order") == "id.asc":
-            rows = sorted(rows, key=lambda r: r["id"])
+        order = (params or {}).get("order")
+        if order:
+            for part in reversed(order.split(",")):
+                col, _, direction = part.partition(".")
+                rows = sorted(rows, key=lambda r: (r.get(col) is None, r.get(col)), reverse=direction == "desc")
         cols = (params or {}).get("select", "*").split(",")
         start, end = 0, len(rows) - 1
         if headers and "Range" in headers:
