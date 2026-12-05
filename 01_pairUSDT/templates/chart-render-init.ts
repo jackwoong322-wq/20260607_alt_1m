@@ -1,5 +1,6 @@
 // Chart initialization & global error handling
-import { chartState } from './chart-logic.js';
+import { chartState, type ChartState } from './chart-logic.js';
+import { cycleTimeScaleOptions } from './chart-time-axis.js';
 import { scheduleRedrawBoxMarks } from './chart-render-overlays.js';
 
 declare const LightweightCharts: any;
@@ -17,6 +18,18 @@ window.addEventListener('error', (e: ErrorEvent) => {
 
 const MIN_CHART_WIDTH = 400;
 const MIN_CHART_HEIGHT = 300;
+const phoneLayout = '(max-width: 600px), (max-width: 960px) and (max-height: 480px) and (pointer: coarse)';
+
+export function updateCycleTimeAxis(state: ChartState): void {
+  if (!document.getElementById('openMobileChartControls')) return;
+  const isMobile = window.matchMedia(phoneLayout).matches;
+  const visible = Object.values(state.seriesMetaMap);
+  const singleCycle = isMobile && state.selectedCoins.length === 1 && state.activeCycles.size === 1 && visible.length === 1
+    ? visible[0].cycle
+    : undefined;
+  const timeScale = cycleTimeScaleOptions(isMobile, singleCycle);
+  state.chart.applyOptions({ timeScale, localization: { timeFormatter: timeScale.tickMarkFormatter } });
+}
 
 // ── Init Chart ────────────────────────────────────────
 export function initChart(): void {
@@ -61,6 +74,8 @@ export function initChart(): void {
       chartState.chart.applyOptions({ width, height });
     }
   }).observe(el);
+
+  window.matchMedia(phoneLayout).addEventListener('change', () => updateCycleTimeAxis(chartState));
 
   chartState.chart.timeScale().subscribeVisibleTimeRangeChange(() =>
     scheduleRedrawBoxMarks(),

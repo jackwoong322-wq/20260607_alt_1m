@@ -17,6 +17,7 @@ import { addBollingerBandsSeries } from './chart-series-bb.js';
 import { updateLegend, updateStats } from './chart-render-legend-stats.js';
 import { clearBearBullLabels, clearBoxMarks } from './chart-render-overlays.js';
 import { getCycleStatus } from './chart-lazy-load.js';
+import { updateCycleTimeAxis } from './chart-render-init.js';
 /** 시리즈 키 포맷: {coinId}_{cycleNum}_close */
 function buildCloseKey(coinId, cycleNumber) {
     return `${coinId}_${cycleNumber}_close`;
@@ -167,6 +168,7 @@ export function drawChart(state = chartState) {
     }
     updateLegend(legendItems);
     updateStats();
+    updateCycleTimeAxis(state);
     state.chart.timeScale().fitContent();
 }
 // 전역 노출: HTML onclick 등 DOM 이벤트에서 호출 (Vanilla 구조)

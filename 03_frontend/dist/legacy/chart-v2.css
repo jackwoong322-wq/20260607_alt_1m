@@ -756,6 +756,14 @@ body {
   display: none;
 }
 
+.chart-view-tabs,
+.price-chart-panel[hidden],
+.price-chart-message[hidden],
+#retryPriceChart[hidden],
+#cycleChartPanel[hidden] {
+  display: none;
+}
+
 @media (max-width: 600px), (max-width: 960px) and (max-height: 480px) and (pointer: coarse) {
   .header {
     flex-direction: row;
@@ -775,6 +783,97 @@ body {
   .chart-area,
   #chart {
     min-height: 0;
+  }
+
+  .main {
+    padding-bottom: max(var(--space-1), env(safe-area-inset-bottom));
+  }
+
+  .chart-view-tabs {
+    display: flex;
+    gap: var(--space-3);
+    padding: 0 var(--space-3);
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+  }
+
+  .chart-view-tabs button,
+  .price-chart-toolbar select,
+  #retryPriceChart {
+    min-height: 44px;
+    border: 0;
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .chart-view-tabs button {
+    min-width: 64px;
+    border-bottom: 2px solid transparent;
+  }
+
+  .chart-view-tabs button[aria-selected="true"] {
+    border-bottom-color: var(--color-accent);
+    color: var(--text-primary);
+    font-weight: 700;
+  }
+
+  .show-price-chart #openMobileChartControls {
+    display: none;
+  }
+
+  .price-chart-panel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .price-chart-toolbar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0 var(--space-3);
+    color: var(--text-secondary);
+  }
+
+  .price-chart-toolbar select {
+    padding: 0 var(--space-2);
+    color-scheme: dark;
+    color: var(--text-primary);
+    font-weight: 700;
+  }
+
+  .price-chart-workspace {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+
+  #priceChart {
+    width: 100%;
+    height: 100%;
+  }
+
+  .price-chart-message {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    color: var(--text-secondary);
+    text-align: center;
+  }
+
+  #retryPriceChart {
+    padding: 0 var(--space-4);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
   }
 
   .chart-area .legend {
@@ -870,5 +969,11 @@ body {
     position: static;
     min-width: 0;
     margin: var(--space-3);
+  }
+}
+
+@media (max-width: 360px) {
+  .header-subtitle {
+    display: none;
   }
 }
