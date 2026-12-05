@@ -54,19 +54,29 @@ class SupabaseIOTest(Base):
         p = by_coin["btc"][1]["data"][0]
         self.assertEqual((p["x"], p["close"], p["date"]), (1, 90.1235, "2021-11-11"))
 
-    def test_sync_deletes_observed_only_then_inserts_chunks(self):
-        with mock.patch.object(M.requests, "delete", return_value=fake_response(204)) as delete, \
-             mock.patch.object(M.requests, "post", return_value=fake_response(201)) as post:
-            M.sync_results_to_supabase([{"a": np.int64(1)}] * (M.SUPABASE_PAGE_SIZE + 1))
-        self.assertEqual(delete.call_args.kwargs["params"], {"is_prediction": "eq.0"})
-        self.assertEqual(post.call_count, 2)
-        self.assertIs(type(post.call_args_list[0].kwargs["json"][0]["a"]), int)
+    def test_sync_upserts_observed_rows_by_box_key(self):
+        # #12: 삭제→삽입 대신 공용 헬퍼로 upsert → 사라진 박스 삭제 (예측 행 scope 제외)
+        rows = [{"coin_id": "btc", "cycle_number": 1, "box_index": 0}]
+        with mock.patch.object(M, "replace_rows_by_key", return_value={"updated": 1, "inserted": 0, "deleted": 0}) as rep:
+            M.sync_results_to_supabase(rows)
+        args, kwargs = rep.call_args
+        self.assertEqual(args[:5], ("https://sb.test", "key", "coin_analysis_results", rows, ("coin_id", "cycle_number", "box_index")))
+        self.assertEqual(kwargs["scope"], {"is_prediction": "eq.0"})
 
-    def test_sync_empty_only_deletes(self):
-        with mock.patch.object(M.requests, "delete", return_value=fake_response(204)), \
-             mock.patch.object(M.requests, "post") as post:
-            M.sync_results_to_supabase([])
-        post.assert_not_called()
+    def test_sync_end_to_end_keeps_predictions_and_removes_stale(self):
+        from fake_postgrest import FakePostgrest
+        from lib.common import supabase_sync
+
+        fake = FakePostgrest({"coin_analysis_results": [
+            {"id": 1, "coin_id": "btc", "cycle_number": 1, "box_index": 0, "is_prediction": 0, "hi": 1.0},
+            {"id": 2, "coin_id": "btc", "cycle_number": 1, "box_index": 1, "is_prediction": 0, "hi": 1.0},
+            {"id": 3, "coin_id": "btc", "cycle_number": 1, "box_index": 2, "is_prediction": 1, "hi": 1.0},
+        ]})
+        for p in fake.patch_requests(supabase_sync.requests):
+            p.start()
+        M.sync_results_to_supabase([{"coin_id": "btc", "cycle_number": 1, "box_index": 0, "is_prediction": 0, "hi": np.float64(9.0)}])
+        left = sorted((r["id"], r["is_prediction"], r["hi"]) for r in fake.tables["coin_analysis_results"])
+        self.assertEqual(left, [(1, 0, 9.0), (3, 1, 1.0)])
 
 
 class RowTransformTest(Base):
