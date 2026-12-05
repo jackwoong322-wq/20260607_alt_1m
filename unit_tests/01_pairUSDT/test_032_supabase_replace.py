@@ -7,16 +7,19 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-try:
-    import xgboost  # noqa: F401
-except ImportError:  # 로컬 미설치 환경 stub (교체 로직만 검증)
-    sys.modules["xgboost"] = types.SimpleNamespace(XGBRegressor=object, XGBClassifier=object)
 from fake_postgrest import FakePostgrest  # noqa: E402
 from script_loader import load_script_module  # noqa: E402
 
 from lib.common import supabase_sync  # noqa: E402
 
-M = load_script_module("032_train_and_predict_box.py")
+# xgboost 미설치 환경에서만 로드 동안 stub 주입 — patch.dict 로 종료 후 sys.modules 원복 (다른 테스트로 누수 방지)
+try:
+    import xgboost  # noqa: F401
+    _stub = {}
+except ImportError:
+    _stub = {"xgboost": types.SimpleNamespace(XGBRegressor=object, XGBClassifier=object)}
+with mock.patch.dict(sys.modules, _stub):
+    M = load_script_module("032_train_and_predict_box.py")
 
 
 def _box(idx, phase="BEAR", hi=50.0, pred=1):

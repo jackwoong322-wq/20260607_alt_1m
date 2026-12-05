@@ -49,6 +49,20 @@ class BasicsTest(unittest.TestCase):
         self.assertIs(type(ss.normalize_value(np.int64(3))), int)
         self.assertEqual(ss.normalize_value("a"), "a")
 
+    def test_normalize_value_non_finite_to_none(self):
+        # #16: 032 에만 있던 NaN/inf → None 정규화를 공용 헬퍼로 이동 (모든 스크립트 적용)
+        for v in (float("nan"), float("inf"), -float("inf"), np.float64("nan")):
+            with self.subTest(v=v):
+                self.assertIsNone(ss.normalize_value(v))
+        self.assertEqual(ss.normalize_value(1.5), 1.5)
+
+    def test_http_error_includes_response_body(self):
+        res = mock.Mock(ok=False, status_code=400, text='{"message":"null value in column \"phase\""}')
+        with self.assertRaises(ss.requests.HTTPError) as err:
+            ss._raise_for_status(res, "coin_analysis_results", "insert/upsert")
+        self.assertIn("phase", str(err.exception))
+        self.assertIn("coin_analysis_results", str(err.exception))
+
 
 class FetchAndDeleteTest(SyncTestBase):
     def test_fetch_all_pages_until_empty_page(self):
@@ -174,9 +188,11 @@ class ReplaceRowsTest(SyncTestBase):
 
 
     def test_existing_rows_with_empty_key_are_treated_as_stale(self):
-        # #16: DB 에 키가 비어 있는 옛 행이 있어도 오류 없이 삭제 대상으로 처리
+        # #16: DB 에 키가 비어 있는 옛 행이 있어도 오류 없이 삭제 대상으로 처리 (경고 로그)
         self.make({"car": [{"id": 1, **_row("btc", 1, None)}, {"id": 2, **_row("btc", 1, 0)}]})
-        stats = ss.replace_rows_by_key(URL, KEY, "car", [_row("btc", 1, 0, hi=4.0)], KEYS)
+        with self.assertLogs(ss.log, level="WARNING") as cm:
+            stats = ss.replace_rows_by_key(URL, KEY, "car", [_row("btc", 1, 0, hi=4.0)], KEYS)
+        self.assertIn("비어 있는 기존 행 1개", cm.output[0])
         self.assertEqual(stats, {"updated": 1, "inserted": 0, "deleted": 1})
         self.assertEqual([(r["id"], r["hi"]) for r in self.rows("car")], [(2, 4.0)])
 
@@ -227,6 +243,7 @@ class AppendAndAutoTest(SyncTestBase):
         with self.assertLogs(ss.log, level="WARNING") as cm:
             stats = ss.replace_rows(URL, KEY, "car", [_row("btc", 1, 0), _row("btc", 1, 0)], KEYS)
         self.assertIn("append", cm.output[0])
+        self.assertIn("중복 1개", cm.output[0])
         self.assertEqual(stats, {"updated": 0, "inserted": 2, "deleted": 1})
         self.assertEqual(len(self.rows("car")), 2)
 

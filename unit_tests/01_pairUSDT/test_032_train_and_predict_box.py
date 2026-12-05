@@ -20,18 +20,6 @@ def load_script_module(script_name: str):
     spec.loader.exec_module(module)
     return module
 
-def test_032_normalize_rows_replaces_non_finite_values():
-    module = load_script_module("032_train_and_predict_box.py")
-
-    rows = module._normalize_rows(
-        [
-            {"a": 1.0, "b": float("inf"), "c": float("nan")},
-        ]
-    )
-
-    assert rows == [{"a": 1.0, "b": None, "c": None}]
-
-
 def test_032_main_skips_publish_when_no_training_data(monkeypatch):
     module = load_script_module("032_train_and_predict_box.py")
     reset_calls = []

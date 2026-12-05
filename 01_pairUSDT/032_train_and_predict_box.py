@@ -65,18 +65,6 @@ class PredictionValidationError(ValueError):
     """Raised when generated box scenarios violate chart-facing invariants."""
 
 
-def _normalize_json_value(v):
-    if isinstance(v, np.generic):
-        v = v.item()
-    if isinstance(v, float) and not math.isfinite(v):
-        return None
-    return v
-
-
-def _normalize_rows(rows: list[dict]) -> list[dict]:
-    return [{k: _normalize_json_value(v) for k, v in row.items()} for row in rows]
-
-
 def get_supabase_headers(include_json: bool = False) -> dict:
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise ValueError("SUPABASE_URL/SUPABASE_ANON_KEY가 설정되지 않았습니다.")
@@ -174,9 +162,9 @@ def replace_prediction_table(table: str, rows: list[dict], key_cols: tuple, scop
     """예측 테이블 하나를 교체 (upsert → 미사용 행 삭제, 키가 깨끗하지 않으면 선삽입 → 옛 행 삭제).
 
     예전 '세 테이블 전부 삭제 → 삽입' 방식은 삽입 실패 시 예측 데이터가 비고 실행 중 빈 구간이 생겼다.
-    NaN/inf 는 JSON 으로 보낼 수 없으므로 None 으로 정규화한다.
+    NaN/inf → None 정규화와 실패 시 응답 본문 포함 오류는 공용 헬퍼가 처리한다.
     """
-    return replace_rows(SUPABASE_URL, SUPABASE_ANON_KEY, table, _normalize_rows(rows), key_cols, scope)
+    return replace_rows(SUPABASE_URL, SUPABASE_ANON_KEY, table, rows, key_cols, scope)
 
 
 def _prediction_rows_to_dicts(rows: list[tuple]) -> list[dict]:

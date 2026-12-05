@@ -16,6 +16,7 @@ DB 스키마 변경(고유 제약 추가) 없이 기본 키(id)만으로 동작�
 from __future__ import annotations
 
 import logging
+import math
 from typing import Iterable, Sequence
 
 import numpy as np
@@ -43,10 +44,20 @@ def headers(api_key: str, *, include_json: bool = False, prefer: str | None = No
 
 
 def normalize_value(v):
-    """numpy 스칼라 → 파이썬 기본형 (JSON 직렬화·키 비교용)."""
+    """numpy 스칼라 → 파이썬 기본형, NaN/inf → None (JSON 직렬화·키 비교용)."""
     if isinstance(v, np.generic):
-        return v.item()
+        v = v.item()
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
     return v
+
+
+def _raise_for_status(res, table: str, action: str) -> None:
+    """실패 시 PostgREST 응답 본문(어느 컬럼·제약인지)을 포함한 HTTPError."""
+    if res.ok:
+        return
+    body = (res.text or "")[:500]
+    raise requests.HTTPError(f"Supabase {action} failed for {table}: status={res.status_code}, body={body}", response=res)
 
 
 def _table_url(base_url: str, table: str) -> str:
@@ -100,7 +111,7 @@ def _post_chunks(base_url: str, api_key: str, table: str, rows: list[dict], pref
     h = headers(api_key, include_json=True, prefer=prefer)
     for i in range(0, len(rows), PAGE_SIZE):
         chunk = [{k: normalize_value(v) for k, v in row.items()} for row in rows[i : i + PAGE_SIZE]]
-        requests.post(url, headers=h, json=chunk, timeout=60).raise_for_status()
+        _raise_for_status(requests.post(url, headers=h, json=chunk, timeout=60), table, "insert/upsert")
 
 
 def delete_ids(base_url: str, api_key: str, table: str, ids: Iterable[int]) -> int:
@@ -109,19 +120,20 @@ def delete_ids(base_url: str, api_key: str, table: str, ids: Iterable[int]) -> i
     h = headers(api_key, prefer="return=minimal")
     for i in range(0, len(ids), DELETE_ID_CHUNK):
         chunk = ids[i : i + DELETE_ID_CHUNK]
-        requests.delete(
+        res = requests.delete(
             url,
             params={"id": f"in.({','.join(map(str, chunk))})"},
             headers=h,
             timeout=60,
-        ).raise_for_status()
+        )
+        _raise_for_status(res, table, "delete")
     return len(ids)
 
 
 def _key_of(row: dict, key_cols: Sequence[str]) -> tuple:
     key = tuple(normalize_value(row.get(c)) for c in key_cols)
     for col, v in zip(key_cols, key):
-        if v is None or (isinstance(v, float) and v != v):  # None / NaN 은 매칭 불가 → 중복 원인
+        if v is None:  # None / NaN(→None) 은 매칭 불가 → 중복 원인
             raise ValueError(f"키 컬럼 {col} 값이 비어 있습니다: {row!r}")
     return key
 
@@ -137,6 +149,14 @@ def keys_are_clean(rows: list[dict], key_cols: Sequence[str]) -> bool:
     """모든 행의 키가 비어 있지 않고 서로 다르면 True (replace_rows_by_key 사용 가능)."""
     keys = [_valid_key_or_none(r, key_cols) for r in rows]
     return None not in keys and len(set(keys)) == len(keys)
+
+
+def _verify_count(base_url: str, api_key: str, table: str, scope: dict | None, expected: int) -> None:
+    """RLS 등으로 요청은 성공했지만 반영되지 않은 경우 감지."""
+    actual = count_rows(base_url, api_key, table, scope)
+    if actual != expected:
+        log.error("%s 동기화 검증 실패: 기대 %d행, 실제 %d행 (scope=%s)", table, expected, actual, scope)
+        raise SupabaseSyncError(f"{table} 동기화 검증 실패: 기대 {expected}행, 실제 {actual}행")
 
 
 def replace_rows_append(
@@ -159,10 +179,7 @@ def replace_rows_append(
     deleted = delete_ids(base_url, api_key, table, old_ids) if old_ids else 0
 
     if verify:
-        actual = count_rows(base_url, api_key, table, scope)
-        if actual != len(rows):
-            log.error("%s 동기화 검증 실패: 기대 %d행, 실제 %d행 (scope=%s)", table, len(rows), actual, scope)
-            raise SupabaseSyncError(f"{table} 동기화 검증 실패: 기대 {len(rows)}행, 실제 {actual}행")
+        _verify_count(base_url, api_key, table, scope, len(rows))
 
     stats = {"updated": 0, "inserted": len(rows), "deleted": deleted}
     log.info("%s 동기화 완료(append, scope=%s): %s", table, scope, stats)
@@ -182,7 +199,11 @@ def replace_rows(
     """키가 깨끗하면 replace_rows_by_key(upsert), 비거나 중복이면 replace_rows_append 로 교체."""
     if keys_are_clean(rows, key_cols):
         return replace_rows_by_key(base_url, api_key, table, rows, key_cols, scope, verify=verify)
-    log.warning("%s: 키(%s)가 비었거나 중복되어 append 방식으로 교체합니다", table, ", ".join(key_cols))
+    keys = [_valid_key_or_none(r, key_cols) for r in rows]
+    empty = keys.count(None)
+    dup = len(keys) - empty - len({k for k in keys if k is not None})
+    log.warning("%s: 키(%s) 빈 값 %d개·중복 %d개 → append 방식으로 교체합니다 (상류 데이터 확인 필요)",
+                table, ", ".join(key_cols), empty, dup)
     return replace_rows_append(base_url, api_key, table, rows, scope, verify=verify)
 
 
@@ -207,10 +228,16 @@ def replace_rows_by_key(
 
     existing = fetch_all(base_url, api_key, table, ",".join(["id", *key_cols]), scope)
     id_by_key: dict[tuple, int] = {}
+    empty_key_ids = []
     for row in sorted(existing, key=lambda r: r["id"]):
         key = _valid_key_or_none(row, key_cols)
-        if key is not None:  # 키가 비어 있는 기존 행은 매칭 불가 → 아래에서 미사용 행으로 삭제
+        if key is None:  # 키가 비어 있는 기존 행은 매칭 불가 → 아래에서 미사용 행으로 삭제
+            empty_key_ids.append(row["id"])
+        else:
             id_by_key.setdefault(key, row["id"])  # 기존 중복은 가장 작은 id 만 유지
+    if empty_key_ids:
+        log.warning("%s: 키(%s)가 비어 있는 기존 행 %d개를 삭제합니다 (id 예: %s)",
+                    table, ", ".join(key_cols), len(empty_key_ids), empty_key_ids[:10])
 
     to_update, to_insert = [], []
     for row, key in zip(rows, new_keys):
@@ -230,12 +257,9 @@ def replace_rows_by_key(
     stale_ids = [r["id"] for r in existing if r["id"] not in used_ids]
     deleted = delete_ids(base_url, api_key, table, stale_ids) if stale_ids else 0
 
-    # 3) 검증: RLS 등으로 요청은 성공했지만 반영되지 않은 경우 감지
+    # 3) 검증
     if verify:
-        actual = count_rows(base_url, api_key, table, scope)
-        if actual != len(rows):
-            log.error("%s 동기화 검증 실패: 기대 %d행, 실제 %d행 (scope=%s)", table, len(rows), actual, scope)
-            raise SupabaseSyncError(f"{table} 동기화 검증 실패: 기대 {len(rows)}행, 실제 {actual}행")
+        _verify_count(base_url, api_key, table, scope, len(rows))
 
     stats = {"updated": len(to_update), "inserted": len(to_insert), "deleted": deleted}
     log.info("%s 동기화 완료 (scope=%s): %s", table, scope, stats)

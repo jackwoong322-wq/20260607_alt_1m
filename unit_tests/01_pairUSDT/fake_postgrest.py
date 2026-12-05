@@ -17,7 +17,7 @@ def _match(row, params):
 
 
 def _res(status, payload=None):
-    r = mock.Mock(status_code=status, text="")
+    r = mock.Mock(status_code=status, text="", ok=status < 400)
     r.json.return_value = payload
     if status >= 400:
         r.raise_for_status.side_effect = requests.HTTPError(f"HTTP {status}", response=r)
