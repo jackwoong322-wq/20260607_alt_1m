@@ -1,0 +1,160 @@
+"""
+Supabase(PostgREST) 테이블 동기화 공용 헬퍼.
+
+'삭제 → 삽입' 대신 'upsert → 미사용 행 삭제' 순서로 테이블 내용을 교체한다.
+DB 스키마 변경(고유 제약 추가) 없이 기본 키(id)만으로 동작한다.
+
+    1. scope(예: coin_id=eq.btc) 안의 기존 행을 id + 키 컬럼만 조회
+    2. 새 행마다 같은 키의 기존 행이 있으면 그 id 를 붙여 upsert(갱신), 없으면 insert
+    3. 이번에 쓰이지 않은 기존 id(사라진 행, 기존 중복)를 삭제
+    4. scope 안의 행 수가 새 행 수와 같은지 검증
+
+장점: 어느 단계에서 실패해도 테이블이 비지 않는다(최악의 경우 예전 행이 일부 남음).
+한계: 청크별 요청이라 전체가 하나의 트랜잭션은 아니다. 동시 실행 시 중복 가능.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Iterable, Sequence
+
+import numpy as np
+import requests
+
+log = logging.getLogger(__name__)
+
+PAGE_SIZE = 1000
+DELETE_ID_CHUNK = 200  # id=in.(...) URL 길이 제한 대비
+
+
+class SupabaseSyncError(requests.HTTPError):
+    """동기화 결과 검증 실패 (요청 자체는 성공했지만 테이블 상태가 기대와 다름)."""
+
+
+def headers(api_key: str, *, include_json: bool = False, prefer: str | None = None) -> dict:
+    if not api_key:
+        raise ValueError("SUPABASE_ANON_KEY가 설정되지 않았습니다.")
+    h = {"apikey": api_key, "Authorization": f"Bearer {api_key}"}
+    if include_json:
+        h["Content-Type"] = "application/json"
+    if prefer:
+        h["Prefer"] = prefer
+    return h
+
+
+def normalize_value(v):
+    """numpy 스칼라 → 파이썬 기본형 (JSON 직렬화·키 비교용)."""
+    if isinstance(v, np.generic):
+        return v.item()
+    return v
+
+
+def _table_url(base_url: str, table: str) -> str:
+    if not base_url:
+        raise ValueError("SUPABASE_URL이 설정되지 않았습니다.")
+    return f"{base_url.rstrip('/')}/rest/v1/{table}"
+
+
+def fetch_all(base_url: str, api_key: str, table: str, select: str, params: dict | None = None) -> list[dict]:
+    """Range 헤더로 페이지를 넘기며 전체 행 조회."""
+    rows: list[dict] = []
+    offset = 0
+    while True:
+        page_headers = {
+            **headers(api_key),
+            "Range-Unit": "items",
+            "Range": f"{offset}-{offset + PAGE_SIZE - 1}",
+        }
+        res = requests.get(
+            _table_url(base_url, table),
+            params={"select": select, **(params or {})},
+            headers=page_headers,
+            timeout=60,
+        )
+        res.raise_for_status()
+        batch = res.json()
+        rows.extend(batch)
+        if len(batch) < PAGE_SIZE:
+            return rows
+        offset += PAGE_SIZE
+
+
+def _post_chunks(base_url: str, api_key: str, table: str, rows: list[dict], prefer: str) -> None:
+    url = _table_url(base_url, table)
+    h = headers(api_key, include_json=True, prefer=prefer)
+    for i in range(0, len(rows), PAGE_SIZE):
+        chunk = [{k: normalize_value(v) for k, v in row.items()} for row in rows[i : i + PAGE_SIZE]]
+        requests.post(url, headers=h, json=chunk, timeout=60).raise_for_status()
+
+
+def delete_ids(base_url: str, api_key: str, table: str, ids: Iterable[int]) -> int:
+    ids = sorted(int(i) for i in ids)
+    url = _table_url(base_url, table)
+    h = headers(api_key, prefer="return=minimal")
+    for i in range(0, len(ids), DELETE_ID_CHUNK):
+        chunk = ids[i : i + DELETE_ID_CHUNK]
+        requests.delete(
+            url,
+            params={"id": f"in.({','.join(map(str, chunk))})"},
+            headers=h,
+            timeout=60,
+        ).raise_for_status()
+    return len(ids)
+
+
+def _key_of(row: dict, key_cols: Sequence[str]) -> tuple:
+    return tuple(normalize_value(row.get(c)) for c in key_cols)
+
+
+def replace_rows_by_key(
+    base_url: str,
+    api_key: str,
+    table: str,
+    rows: list[dict],
+    key_cols: Sequence[str],
+    scope: dict | None = None,
+    *,
+    verify: bool = True,
+) -> dict:
+    """scope 안의 행을 rows 로 교체 (upsert → 미사용 행 삭제 → 검증).
+
+    rows 의 모든 행은 같은 컬럼 구성이어야 하며 key_cols 조합이 서로 달라야 한다.
+    반환: {"updated": n, "inserted": n, "deleted": n}
+    """
+    new_keys = [_key_of(r, key_cols) for r in rows]
+    if len(set(new_keys)) != len(new_keys):
+        raise ValueError(f"{table}: 새 행에 중복 키가 있습니다 ({', '.join(key_cols)})")
+
+    existing = fetch_all(base_url, api_key, table, ",".join(["id", *key_cols]), scope)
+    id_by_key: dict[tuple, int] = {}
+    for row in sorted(existing, key=lambda r: r["id"]):
+        id_by_key.setdefault(_key_of(row, key_cols), row["id"])  # 기존 중복은 가장 작은 id 만 유지
+
+    to_update, to_insert = [], []
+    for row, key in zip(rows, new_keys):
+        if key in id_by_key:
+            to_update.append({"id": id_by_key[key], **row})
+        else:
+            to_insert.append(dict(row))
+
+    # 1) 갱신/삽입 먼저 → 테이블이 비는 순간이 없음
+    if to_update:
+        _post_chunks(base_url, api_key, table, to_update, "resolution=merge-duplicates,return=minimal")
+    if to_insert:
+        _post_chunks(base_url, api_key, table, to_insert, "return=minimal")
+
+    # 2) 이번에 쓰이지 않은 기존 행 삭제 (사라진 행 + 기존 중복)
+    used_ids = {r["id"] for r in to_update}
+    stale_ids = [r["id"] for r in existing if r["id"] not in used_ids]
+    deleted = delete_ids(base_url, api_key, table, stale_ids) if stale_ids else 0
+
+    # 3) 검증: RLS 등으로 요청은 성공했지만 반영되지 않은 경우 감지
+    if verify:
+        after = fetch_all(base_url, api_key, table, "id", scope)
+        if len(after) != len(rows):
+            log.error("%s 동기화 검증 실패: 기대 %d행, 실제 %d행 (scope=%s)", table, len(rows), len(after), scope)
+            raise SupabaseSyncError(f"{table} 동기화 검증 실패: 기대 {len(rows)}행, 실제 {len(after)}행")
+
+    stats = {"updated": len(to_update), "inserted": len(to_insert), "deleted": deleted}
+    log.info("%s 동기화 완료 (scope=%s): %s", table, scope, stats)
+    return stats
