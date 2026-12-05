@@ -47,7 +47,7 @@ class HeadersAndFetchTest(ScriptTestBase):
 
     def test_fetch_raises_on_http_error(self):
         self.get.return_value = fake_response(500)
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(M.requests.HTTPError):
             M.fetch_all_supabase("t", "a")
 
 
@@ -68,10 +68,39 @@ class LoadDataTest(ScriptTestBase):
         self.assertEqual(f.call_args_list[1].args[2]["is_prediction"], "eq.0")
 
 
+def _count_response(total):
+    res = fake_response(206 if total else 200)
+    res.headers = {"Content-Range": f"0-0/{total}" if total else "*/0"}
+    return res
+
+
+class CountRowsTest(ScriptTestBase):
+    def test_parses_content_range_total(self):
+        self.get.return_value = _count_response(42)
+        self.assertEqual(M.count_rows_supabase("coin_sub_boxes"), 42)
+        kw = self.get.call_args.kwargs
+        self.assertEqual((kw["headers"]["Prefer"], kw["headers"]["Range"]), ("count=exact", "0-0"))
+
+    def test_empty_table(self):
+        self.get.return_value = _count_response(0)
+        self.assertEqual(M.count_rows_supabase("coin_sub_boxes"), 0)
+
+    def test_unknown_total_raises_http_error(self):
+        res = fake_response(200)
+        res.headers = {"Content-Range": "0-0/*"}
+        self.get.return_value = res
+        with self.assertRaises(M.requests.HTTPError):
+            M.count_rows_supabase("coin_sub_boxes")
+
+
 class SyncTest(ScriptTestBase):
-    def test_clears_then_inserts_in_chunks_with_numpy_normalized(self):
+    def setUp(self):
+        super().setUp()
         self.delete.return_value = fake_response(204)
         self.post.return_value = fake_response(201)
+        self.get.return_value = _count_response(0)
+
+    def test_clears_then_inserts_in_chunks_with_numpy_normalized(self):
         rows = [{"a": np.int64(i), "b": np.float64(0.5)} for i in range(M.SUPABASE_PAGE_SIZE + 1)]
         M.sync_subboxes_to_supabase(rows)
         self.assertEqual(self.post.call_count, 2)
@@ -81,35 +110,36 @@ class SyncTest(ScriptTestBase):
         self.assertEqual(self.delete.call_args.kwargs["headers"]["Prefer"], "return=minimal")
 
     def test_delete_has_filter_targeting_all_rows(self):
-        # #10: 필터 없는 DELETE 는 PostgREST 가 거부 → id>=0 필터로 전체 삭제
-        self.delete.return_value = fake_response(204)
+        # #10: 필터 없는 DELETE 는 PostgREST 가 거부 → id>0 필터로 전체 삭제 (032 와 동일)
         M.sync_subboxes_to_supabase([])
         self.assertEqual(self.delete.call_args.args[0], "https://sb.test/rest/v1/coin_sub_boxes")
-        self.assertEqual(self.delete.call_args.kwargs["params"], {"id": "gte.0"})
+        self.assertEqual(self.delete.call_args.kwargs["params"], {"id": "gt.0"})
 
     def test_empty_rows_only_clears(self):
-        self.delete.return_value = fake_response(200)
         M.sync_subboxes_to_supabase([])
         self.post.assert_not_called()
 
-    def test_delete_failure_stops_before_insert(self):
-        # #10: 삭제 실패 시 INSERT 하지 않음 (중복 누적 방지)
-        self.delete.return_value = fake_response(400, text="DELETE requires a WHERE clause")
-        with self.assertLogs(M.log, level="ERROR"), self.assertRaises(RuntimeError):
-            M.sync_subboxes_to_supabase([{"a": 1}])
-        self.post.assert_not_called()
+    def test_delete_error_status_stops_before_insert(self):
+        # #10: 삭제 실패(4xx/5xx/예상 외 2xx) 시 requests.HTTPError 로 통일, INSERT 안 함
+        for status in (400, 500, 202):
+            with self.subTest(status=status):
+                self.post.reset_mock()
+                self.delete.return_value = mock.Mock(status_code=status, text="err")
+                with self.assertLogs(M.log, level="ERROR"), self.assertRaises(M.requests.HTTPError):
+                    M.sync_subboxes_to_supabase([{"a": 1}])
+                self.post.assert_not_called()
 
-    def test_delete_unexpected_success_status_still_stops(self):
-        # 2xx 이지만 200/204 가 아닌 경우(예: 202)도 확정 삭제가 아니므로 중단
-        self.delete.return_value = fake_response(202)
-        with self.assertLogs(M.log, level="ERROR"), self.assertRaises(RuntimeError):
+    def test_silent_delete_with_rows_remaining_stops_before_insert(self):
+        # #10 리뷰: RLS 로 204 를 받아도 실제 삭제가 안 될 수 있음 → 남은 행이 있으면 중단
+        self.get.return_value = _count_response(5)
+        with self.assertLogs(M.log, level="ERROR") as cm, self.assertRaises(M.requests.HTTPError):
             M.sync_subboxes_to_supabase([{"a": 1}])
+        self.assertIn("5행 남음", cm.output[-1])
         self.post.assert_not_called()
 
     def test_insert_failure_raises(self):
-        self.delete.return_value = fake_response(200)
         self.post.return_value = fake_response(400)
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(M.requests.HTTPError):
             M.sync_subboxes_to_supabase([{"a": 1}])
 
 

@@ -95,23 +95,50 @@ def _normalize_value(v):
         return v.item()
     return v
 
-def sync_subboxes_to_supabase(rows: list[dict]):
-    headers = {**get_supabase_headers(include_json=True), "Prefer": "return=minimal"}
+def count_rows_supabase(table: str) -> int:
+    """PostgREST count=exact 로 테이블 행 수 조회 (Content-Range: '0-0/N' 또는 '*/N')."""
+    res = requests.get(
+        f"{SUPABASE_URL}/rest/v1/{table}",
+        params={"select": "id"},
+        headers={**get_supabase_headers(), "Prefer": "count=exact", "Range-Unit": "items", "Range": "0-0"},
+        timeout=60,
+    )
+    res.raise_for_status()
+    content_range = res.headers.get("Content-Range", "")
+    total = content_range.rsplit("/", 1)[-1]
+    if not total.isdigit():
+        raise requests.HTTPError(f"{table} 행 수 확인 실패: Content-Range={content_range!r}", response=res)
+    return int(total)
 
-    # Clear old data
-    # PostgREST 는 필터 없는 DELETE 를 거부하므로 전체 행을 가리키는 필터(id >= 0, BIGSERIAL PK)를 붙인다.
-    # 삭제 실패 시 그대로 INSERT 하면 중복이 누적되므로 예외로 중단한다.
+
+def clear_subboxes_supabase(headers: dict) -> None:
+    """coin_sub_boxes 전체 삭제 후 0행인지 확인. 실패 시 requests.HTTPError.
+
+    - PostgREST 는 필터 없는 DELETE 를 거부하므로 전체 행 필터(id > 0, BIGSERIAL PK — 032 와 동일)를 붙인다.
+    - RLS 등으로 204 를 받고도 실제로 지워지지 않을 수 있어, 삭제 후 남은 행 수를 확인한다.
+    - 삭제가 확정되지 않으면 INSERT 하지 않도록 예외로 중단한다 (중복 누적 방지).
+    """
     log.info("Clearing old subbox data...")
     res = requests.delete(
         f"{SUPABASE_URL}/rest/v1/coin_sub_boxes",
-        params={"id": "gte.0"},
+        params={"id": "gt.0"},
         headers=headers,
         timeout=60,
     )
     if res.status_code not in (200, 204):
         log.error("Failed to clear old data (HTTP %s): %s", res.status_code, res.text)
-        res.raise_for_status()
-        raise RuntimeError(f"coin_sub_boxes 삭제 실패: HTTP {res.status_code}")
+        raise requests.HTTPError(f"coin_sub_boxes 삭제 실패: HTTP {res.status_code}", response=res)
+
+    remaining = count_rows_supabase("coin_sub_boxes")
+    if remaining:
+        log.error("coin_sub_boxes 삭제 후에도 %d행 남음 (RLS DELETE 정책 확인 필요)", remaining)
+        raise requests.HTTPError(f"coin_sub_boxes 삭제 미반영: {remaining}행 남음", response=res)
+
+
+def sync_subboxes_to_supabase(rows: list[dict]):
+    headers = {**get_supabase_headers(include_json=True), "Prefer": "return=minimal"}
+
+    clear_subboxes_supabase(headers)
 
     if not rows:
         log.info("Supabase coin_sub_boxes 동기화 완료: 0행")
