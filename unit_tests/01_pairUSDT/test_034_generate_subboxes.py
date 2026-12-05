@@ -68,72 +68,44 @@ class LoadDataTest(ScriptTestBase):
         self.assertEqual(f.call_args_list[1].args[2]["is_prediction"], "eq.0")
 
 
-class HasAnyRowTest(ScriptTestBase):
-    def test_returns_true_when_a_row_exists_and_requests_single_row(self):
-        self.get.return_value = fake_response(200, [{"id": 1}])
-        self.assertTrue(M.has_any_row_supabase("coin_sub_boxes"))
-        self.assertEqual(self.get.call_args.kwargs["params"], {"select": "id", "limit": 1})
-        self.assertNotIn("Prefer", self.get.call_args.kwargs["headers"])  # COUNT 미사용
-
-    def test_returns_false_for_empty_table(self):
-        self.get.return_value = fake_response(200, [])
-        self.assertFalse(M.has_any_row_supabase("coin_sub_boxes"))
-
-    def test_http_error_propagates(self):
-        self.get.return_value = fake_response(500)
-        with self.assertRaises(M.requests.HTTPError):
-            M.has_any_row_supabase("coin_sub_boxes")
-
-
 class SyncTest(ScriptTestBase):
-    def setUp(self):
-        super().setUp()
-        self.delete.return_value = fake_response(204)
-        self.post.return_value = fake_response(201)
-        self.get.return_value = fake_response(200, [])
+    def test_delegates_to_replace_with_subbox_key(self):
+        rows = [{"coin_id": "btc", "cycle_number": 1, "parent_box_index": 0, "sub_box_index": 0}]
+        with mock.patch.object(M, "replace_rows_by_key", return_value={"updated": 0, "inserted": 1, "deleted": 0}) as rep:
+            M.sync_subboxes_to_supabase(rows)
+        rep.assert_called_once_with("https://sb.test", "key", "coin_sub_boxes", rows,
+                                    ("coin_id", "cycle_number", "parent_box_index", "sub_box_index"))
 
-    def test_clears_then_inserts_in_chunks_with_numpy_normalized(self):
-        rows = [{"a": np.int64(i), "b": np.float64(0.5)} for i in range(M.SUPABASE_PAGE_SIZE + 1)]
-        M.sync_subboxes_to_supabase(rows)
-        self.assertEqual(self.post.call_count, 2)
-        payload = self.post.call_args_list[0].kwargs["json"]
-        self.assertIs(type(payload[0]["a"]), int)
-        self.assertIs(type(payload[0]["b"]), float)
-        self.assertEqual(self.delete.call_args.kwargs["headers"]["Prefer"], "return=minimal")
+    def test_end_to_end_replaces_and_collapses_duplicates_without_unfiltered_delete(self):
+        # #10/#12: 필터 없는 DELETE 없이, 기존 중복·사라진 서브박스를 정리하고 테이블이 비는 순간이 없음
+        from fake_postgrest import FakePostgrest
+        from lib.common import supabase_sync
 
-    def test_delete_has_filter_targeting_all_rows(self):
-        # #10: 필터 없는 DELETE 는 PostgREST 가 거부 → 모든 행에 해당하는 id IS NOT NULL 필터
-        M.sync_subboxes_to_supabase([])
-        self.assertEqual(self.delete.call_args.args[0], "https://sb.test/rest/v1/coin_sub_boxes")
-        self.assertEqual(self.delete.call_args.kwargs["params"], {"id": "not.is.null"})
+        def sb(pid, sid, upper=1.0, id_=None):
+            r = {"coin_id": "btc", "cycle_number": 1, "parent_box_index": pid, "sub_box_index": sid, "upper": upper}
+            return {"id": id_, **r} if id_ else r
 
-    def test_empty_rows_only_clears(self):
-        M.sync_subboxes_to_supabase([])
-        self.post.assert_not_called()
+        fake = FakePostgrest({"coin_sub_boxes": [sb(0, 0, id_=1), sb(0, 0, id_=2), sb(0, 1, id_=3), sb(5, 0, id_=4)]})
+        for p in fake.patch_requests(supabase_sync.requests):
+            p.start()
+        M.sync_subboxes_to_supabase([sb(0, 0, upper=np.float64(9.0)), sb(0, 1, upper=8.0), sb(1, 0, upper=7.0)])
+        left = sorted((r["parent_box_index"], r["sub_box_index"], r["upper"]) for r in fake.tables["coin_sub_boxes"])
+        self.assertEqual(left, [(0, 0, 9.0), (0, 1, 8.0), (1, 0, 7.0)])
+        deletes = [c for c in fake.calls if c[0] == "DELETE"]
+        self.assertTrue(deletes and all(c[2] and c[2]["id"].startswith("in.(") for c in deletes))
+        self.assertEqual([c[0] for c in fake.calls if c[0] in ("POST", "DELETE")][-1], "DELETE")
 
-    def test_delete_error_status_stops_before_insert(self):
-        # #10: 삭제 실패(4xx/5xx/예상 외 2xx) 시 requests.HTTPError 로 통일, INSERT 안 함
-        for status in (400, 500, 202):
-            with self.subTest(status=status):
-                self.post.reset_mock()
-                self.delete.return_value = mock.Mock(status_code=status, text="err")
-                with self.assertLogs(M.log, level="ERROR"), self.assertRaises(M.requests.HTTPError):
-                    M.sync_subboxes_to_supabase([{"a": 1}])
-                self.post.assert_not_called()
+    def test_failed_write_keeps_existing_rows(self):
+        from fake_postgrest import FakePostgrest
+        from lib.common import supabase_sync
 
-    def test_silent_delete_with_rows_remaining_stops_before_insert(self):
-        # #10 리뷰: RLS 로 204 를 받아도 실제 삭제가 안 될 수 있음 → 남은 행이 있으면 중단
-        self.get.return_value = fake_response(200, [{"id": 7}])
-        with self.assertLogs(M.log, level="ERROR") as cm, self.assertRaises(M.requests.HTTPError) as err:
-            M.sync_subboxes_to_supabase([{"a": 1}])
-        self.assertIn("행이 남아", cm.output[-1])
-        self.assertIsNone(err.exception.response)  # 성공 응답(204)을 오류에 붙이지 않음
-        self.post.assert_not_called()
-
-    def test_insert_failure_raises(self):
-        self.post.return_value = fake_response(400)
+        fake = FakePostgrest({"coin_sub_boxes": [{"id": 1, "coin_id": "btc", "cycle_number": 1, "parent_box_index": 0, "sub_box_index": 0}]})
+        fake.fail_post_after = 0
+        for p in fake.patch_requests(supabase_sync.requests):
+            p.start()
         with self.assertRaises(M.requests.HTTPError):
-            M.sync_subboxes_to_supabase([{"a": 1}])
+            M.sync_subboxes_to_supabase([{"coin_id": "btc", "cycle_number": 1, "parent_box_index": 0, "sub_box_index": 0}])
+        self.assertEqual(len(fake.tables["coin_sub_boxes"]), 1)
 
 
 class MainTest(ScriptTestBase):
