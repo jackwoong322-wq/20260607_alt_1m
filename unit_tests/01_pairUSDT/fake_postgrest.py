@@ -32,6 +32,7 @@ class FakePostgrest:
         self.ignore_deletes = False  # RLS 로 삭제가 조용히 무시되는 상황 재현
         self.fail_post_after = None   # n 번째 POST 이후 실패
         self.page_size = page_size
+        self.rpc = {}  # 함수 이름 → 처리 함수. 없으면 DB 에 함수가 설치되지 않은 상태(404)
 
     @staticmethod
     def _table(url):
@@ -60,6 +61,9 @@ class FakePostgrest:
         return res
 
     def post(self, url, headers=None, json=None, timeout=None):
+        if "/rpc/" in url:
+            handler = self.rpc.get(self._table(url))
+            return handler(json) if handler else _res(404, {"code": "PGRST202"})
         self.calls.append(("POST", self._table(url), headers.get("Prefer")))
         posts = sum(1 for c in self.calls if c[0] == "POST")
         if self.fail_post_after is not None and posts > self.fail_post_after:
