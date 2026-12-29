@@ -59,6 +59,17 @@ for (const filename of ['layout.css', 'shell.html', 'controls.mjs']) {
   });
 }
 
+for (const file of ['templates/chart-ui.ts', 'tsconfig.frontend.json']) {
+  test(`a change to the shared chart file ${file} runs the frontend checks`, (context) => {
+    const missing = fixture(context);
+    missing.write(`01_pairUSDT/${file}`);
+    assert.match(verify(missing).reason, /chart-ui|tsconfig/);
+    const failing = frontendFixture(context, { testPasses: false });
+    failing.write(`01_pairUSDT/${file}`);
+    assert.match(verify(failing).reason, /프론트엔드 유닛 테스트/);
+  });
+}
+
 test('a colocated ES module test satisfies the Stop hook', (context) => {
   const repo = frontendFixture(context, { tests: false });
   repo.write('03_frontend/controls.mjs');

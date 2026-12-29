@@ -49,12 +49,16 @@ Binance 일봉(USDT 페어)을 수집해 BTC 사이클 템플릿 기준으로 �
 021은 BTC 고점일부터 다음 고점일 전날까지의 첫 유효 일봉 종가를 100으로 삼는다. BTC 고점일이 0일이고 첫 일봉이 800일째라면 차트는 800일째부터 가격을 표시한다. 유효한 일봉이 하나도 없는 사이클은 건너뛴다. 기존 일봉으로 다시 계산하려면 변경 코드가 반영된 브랜치에서 `pipeline-analyze.yml`의 `run_mode=analyze`로 021과 031을 실행한다.
 
 ### Supabase 저장 방식
-021·031·032·034 는 공용 헬퍼 `lib/common/supabase_sync` 로 테이블을 교체한다 (`replace_rows_by_key`, 032 는 `replace_rows`). ("삭제 → 삽입" 방식은 쓰지 않는다)
+021·031·032·034 는 공용 헬퍼 `lib/common/supabase_sync` 로 테이블을 교체한다 (`replace_rows_by_key`, 032 는 `replace_rows`).
+
+먼저 Supabase SQL Editor에서 `supabase/012_replace_rows_function.sql`을 한 번 실행한다. 헬퍼는 이 DB 함수로 삭제와 삽입을 한 트랜잭션에서 처리한다. 실패하면 이전 행이 그대로 남고, 같은 테이블을 동시에 교체해도 차례로 실행된다.
+
+DB에 함수가 없으면 경고를 남기고 아래 순서로 나눠 교체한다.
 
 1. 범위(scope) 안의 기존 행을 `id + 키 컬럼`만 조회 (`order=id.asc`)
 2. 키가 같은 기존 행은 그 `id` 로 upsert(갱신), 없으면 insert
 3. 이번에 쓰이지 않은 기존 행만 `id=in.(...)` 로 삭제 (사라진 행 + 기존 중복)
-4. `count=exact` 로 행 수 검증 → 다르면 `SupabaseSyncError`
+4. 저장된 키 목록을 새 행과 비교 → 다르면 `SupabaseSyncError`
 
 | 스크립트 | 테이블 | 키 | 범위 |
 |---|---|---|---|
@@ -67,7 +71,7 @@ Binance 일봉(USDT 페어)을 수집해 BTC 사이클 템플릿 기준으로 �
 | 032 | `coin_prediction_peaks` | coin_id, cycle_number, peak_type | 전체 |
 
 - 쓰는 도중 실패해도 테이블이 비지 않는다 (최악의 경우 예전 행 일부가 남음). 실행 중에도 대시보드가 빈 데이터를 보지 않는다.
-- DB 스키마 변경 없이 기본 키(`id`)만 사용한다. 청크별 요청이라 완전한 트랜잭션은 아니며, 같은 스크립트를 동시에 실행하지 않는다.
+- DB 함수가 없을 때는 청크별 요청이라 완전한 트랜잭션이 아니다. 같은 스크립트를 동시에 실행하지 않는다.
 - 저장에는 비밀 키(`sb_secret_...`)가 필요하다. 공개 키(`sb_publishable_...`, `anon`)는 읽기만 할 수 있다. Python은 루트 `.env`의 `SUPABASE_ANON_KEY`에서 비밀 키를 읽는다(이름은 기존 코드에 맞춰 유지).
 - 032 는 `replace_rows` 를 쓴다: 키가 비었거나 중복되면 경고 후 "새 행 삽입 → 이전 행 삭제"(append)로 자동 전환한다 (이 경우에도 테이블이 비지 않음).
 - NaN/inf 값은 기본적으로 쓰기 전에 오류로 막는다 (032 예측값만 `nan_to_null=True` 로 `null` 저장). 실패 시 오류 메시지에 PostgREST 응답 본문이 포함된다.
@@ -119,6 +123,8 @@ python -m pytest --cov=01_pairUSDT --cov-report=term-missing   # 커버리지 (�
 # 프론트엔드
 cd 03_frontend && node --test tests/*.mjs
 ```
+
+차트 스크립트(`03_frontend/public/legacy/`의 `.mjs`와 `dist/*.js`)는 TypeScript에서 자동 생성한다. JS를 직접 고치지 말고 `01_pairUSDT/templates/`(공용)나 `03_frontend/legacy-src/`(웹 전용)를 고친 뒤 `03_frontend`에서 `npm run build:legacy`를 실행한다.
 
 - 외부 API(Binance, Supabase)는 반드시 mock 한다.
 - 새 테스트는 `unit_tests/` 아래 소스 경로와 같은 구조로, `unittest` 로 작성한다.

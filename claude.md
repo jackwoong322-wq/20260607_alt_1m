@@ -46,11 +46,8 @@
 > ✅ GATE 2: 코드 수정 완료 / context.md 업데이트 → STEP 3 진행
 
 ### STEP 3 — 품질 검사
-- 린트·타입체크 자동 실행 → 오류 즉시 수정
-- 테스트 작성 및 실행 (test_rules.md 기준)
-- **소스 수정 요청 시 테스트 누락 점검 자동 수행**: 변경된 소스(`01_pairUSDT/**/*.py`, `03_frontend/**/*.{js,jsx,ts,tsx}`, `.github/workflows/*.yml`)에 대응하는 테스트가 없으면 새 테스트 파일로 추가 후 실행
-  - 테스트 의존성: `requirements_test.txt`
-  - (로컬 전용) `.claude/`는 gitignore 대상 — 해당 PC에만 Stop 훅 `.claude/hooks/require-tests.js`가 있어 테스트 변경 없이 종료 시 차단. 다른 환경에서는 이 규칙을 수동으로 따른다
+- 소스 개발부터 `AGENTS.md`의 필수 7단계를 따른다. `workflow_rules.md`의 순서대로 테스트 코드 독립 리뷰를 마친 뒤 테스트를 실행한다.
+- `node .codex/hooks/qa-gate.cjs status`로 진행 상태를 확인한다. `.claude/settings.json`은 Codex와 동일한 Stop 훅을 실행한다. 단계 기록 누락, 변경 후 재검증 누락, 테스트·빌드 실패 시 종료가 차단된다.
 
 > ✅ GATE 3: 린트·타입체크 통과 / 테스트 통과 → STEP 4 진행
 
@@ -74,7 +71,7 @@
 - 문서 첫 제목(H1)도 일자로 시작한다. 예시는 `# 20261205 데이터베이스 저장 절차 문서화 및 문서 작성일 표기 규칙 추가 (이슈 #14)`이다.
 - 일자는 작성일(KST) 기준. 기존 파일은 git 최초 추가일로 일괄 변경됨 (#14)
 - 예외: README.md, AGENTS.md, CLAUDE.md, *_rules.md 등 상시 갱신 문서, temp/ 작업 메모
-- (로컬 전용) PreToolUse 훅 `.claude/hooks/require-dated-doc.js` 가 일자 없는 새 문서 생성을 차단
+- 공통 PreToolUse 훅 `.codex/hooks/require-dated-doc.cjs`가 일자 없는 새 문서 생성을 차단한다.
 
 ## 파일 탐색
 - Grep 우선, 전체 읽기는 Grep 실패 시만 허용

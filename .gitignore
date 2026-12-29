@@ -58,7 +58,8 @@ pairBTC/peak_timeline.html
 01_pairUSDT/templates/dist/
 .coverage
 coverage/
-.claude/
+.claude/*
+!.claude/settings.json
 
 playwright-report/
 test-results/
