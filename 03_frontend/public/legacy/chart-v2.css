@@ -494,7 +494,6 @@ body {
 }
 
 .overlay-marks {
-  overflow: visible;
   z-index: 5;
 }
 
