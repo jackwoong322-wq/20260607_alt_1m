@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { fetchDashboardManifest, fetchDashboardInitialData, fetchCycleData, fetchPriceCandles } from './lib/dataFetcher'
+import { fetchDashboardSnapshot, fetchDashboardManifest, fetchDashboardInitialData, fetchCycleData, fetchPriceCandles } from './lib/dataFetcher'
 
 declare global {
   interface Window {
     __fetchPriceCandles_frontend?: typeof fetchPriceCandles
   }
 }
-
-const BASE_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
 type DashboardMeta = {
   data_version?: string
@@ -25,7 +23,6 @@ function assertPlaceholderReplaced(html: string) {
     '"__LEGACY_CHART_DATA__"',
     '"__DASHBOARD_META__"',
     '"__DASHBOARD_MANIFEST__"',
-    '"__API_BASE_URL__"',
   ].filter((placeholder) => html.includes(placeholder))
 
   if (remainingPlaceholders.length > 0) {
@@ -44,7 +41,6 @@ function buildShell(html: string, manifestResponse: unknown, initialResponse: Da
     .replace('"__LEGACY_CHART_DATA__"', JSON.stringify(initialResponse.data))
     .replace('"__DASHBOARD_META__"', JSON.stringify(meta))
     .replace('"__DASHBOARD_MANIFEST__"', JSON.stringify(manifestResponse))
-    .replace('"__API_BASE_URL__"', JSON.stringify(BASE_URL))
 
   assertPlaceholderReplaced(shellHtml)
   return shellHtml
@@ -69,10 +65,9 @@ export default function LegacyAnalyzerApp() {
       setError(null)
 
       try {
-        const [shellRes, manifestResponse, initialResponse] = await Promise.all([
-          fetch('/legacy/chart-shell-v2.html'),
-          fetchDashboardManifest(),
-          fetchDashboardInitialData(),
+        const [shellRes, { manifest, initial }] = await Promise.all([
+          fetch('/legacy/chart-shell-v2.html', { signal: AbortSignal.timeout(10000) }),
+          fetchDashboardSnapshot(),
         ])
 
         if (!shellRes.ok) {
@@ -81,7 +76,7 @@ export default function LegacyAnalyzerApp() {
 
         const shellHtml = await shellRes.text()
         if (!cancelled) {
-          setSrcDoc(buildShell(shellHtml, manifestResponse, initialResponse as DashboardInitialResponse))
+          setSrcDoc(buildShell(shellHtml, manifest, initial))
         }
       } catch (err) {
         if (!cancelled) {
@@ -121,6 +116,7 @@ export default function LegacyAnalyzerApp() {
           <div style={styles.statusEyebrow}>DATA CONNECTION</div>
           <div style={{ ...styles.statusTitle, color: '#f6465d' }}>Unable to load the analyzer</div>
           <div style={{ ...styles.statusText, color: '#94a3b8' }}>{error}</div>
+          <button type="button" onClick={() => window.location.reload()}>Retry</button>
         </div>
       </div>
     )

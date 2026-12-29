@@ -6,7 +6,7 @@
  * - setSeriesDataSafe: try-catch로 Lightweight Charts 예외 처리
  */
 export function isValidPoint(p: any): boolean {
-  if (p == null) return false;
+  if (p?.time == null || p.value == null) return false;
   const t = Number(p.time);
   const v = Number(p.value);
   // null, undefined, NaN, ±Infinity 모두 제거 (t>=0: day 0 허용)
@@ -54,10 +54,17 @@ export function setSeriesDataSafe(
     );
   }
   try {
-    if (clean.length > 0 && (clean[0]?.time == null || clean[0]?.value == null)) {
-      console.warn('[SERIES_SETDATA_NULL_SAMPLE]', meta, 'firstPoint:', clean[0]);
+    // Lightweight Charts spaces by index. Reserve missing UTC days without assigning prices.
+    const lastDay = clean[clean.length - 1]?.time;
+    if (meta?.kind === 'main' && Number.isInteger(lastDay) && lastDay >= clean.length &&
+        lastDay <= Math.floor(Date.now() / 86_400_000) &&
+        clean.every(({ time }) => Number.isInteger(time) && time <= lastDay)) {
+      const timeline = Array.from({ length: lastDay + 1 }, (_, time) => ({ time }));
+      for (const point of clean) timeline[point.time] = point;
+      series.setData(timeline);
+    } else {
+      series.setData(clean);
     }
-    series.setData(clean);
   } catch (e) {
     console.error('[SERIES_SETDATA_ERROR]', meta, 'cleanLen:', clean.length, 'first:', clean[0], e);
   }

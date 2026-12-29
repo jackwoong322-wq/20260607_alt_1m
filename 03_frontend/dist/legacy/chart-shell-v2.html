@@ -8,6 +8,10 @@
 <link rel="stylesheet" href="/legacy/chart-v2.css" onerror="this.onerror=null;this.href='chart-v2.css'">
 </head>
 <body>
+<div class="sample-notice" id="sampleNotice" hidden>
+  <span role="status">Sample cycle data</span>
+  <button type="button" id="retryDashboard">Retry live data</button>
+</div>
 <div class="header">
   <div class="header-title">ALT<span>/</span>BTC <span class="header-subtitle">CYCLE ANALYZER</span></div>
   <div class="header-info">PEAK-NORMALIZED | BTC PAIR | DAYS SINCE PEAK</div>
@@ -15,10 +19,14 @@
 </div>
 
 <div class="container">
-  <aside class="sidebar">
+  <aside class="sidebar" id="coinMenu" aria-label="Coins">
     <div class="sidebar-header">COINS - SELECT TO COMPARE</div>
     <div class="search-box">
       <input type="text" id="searchInput" placeholder="Search coin...">
+    </div>
+    <div class="coin-views" role="group" aria-label="Coin list">
+      <button type="button" id="allCoinsView" aria-pressed="true">ALL</button>
+      <button type="button" id="favoriteCoinsView" aria-pressed="false">★ FAVORITES</button>
     </div>
     <div class="coin-list" id="coinList"></div>
   </aside>
@@ -29,6 +37,7 @@
       <button id="priceViewTab" type="button" role="tab" aria-controls="priceChartPanel" aria-selected="false" tabindex="-1" disabled>Price</button>
     </div>
     <div class="chart-toolbar">
+      <button class="cycle-btn coin-menu-toggle" id="toggleCoinMenu" type="button" aria-controls="coinMenu" aria-expanded="false">COINS</button>
       <span class="toolbar-label">CYCLES:</span>
       <div class="cycle-toggles" id="cycleToggles"></div>
       <div class="toolbar-actions">
@@ -88,55 +97,9 @@ var ALL_DATA = {};
 window.__LEGACY_CHART_DATA__ = "__LEGACY_CHART_DATA__";
 window.__DASHBOARD_META__ = "__DASHBOARD_META__";
 window.__DASHBOARD_MANIFEST__ = "__DASHBOARD_MANIFEST__";
-window.__API_BASE_URL__ = "__API_BASE_URL__";
 
 function isInjectedObject(value) {
   return value && typeof value === 'object';
-}
-
-function resolveDevApiBaseUrl() {
-  if (
-    typeof window.__API_BASE_URL__ === 'string' &&
-    window.__API_BASE_URL__ &&
-    window.__API_BASE_URL__ !== '__API_BASE_URL__'
-  ) {
-    return window.__API_BASE_URL__;
-  }
-
-  const isLocalDevShell =
-    window.location.protocol === 'file:' ||
-    window.location.hostname === 'localhost' ||
-    window.location.hostname === '127.0.0.1';
-  if (!isLocalDevShell) {
-    throw new Error('Legacy chart shell requires React-injected dashboard data in production.');
-  }
-
-  const params = new URLSearchParams(window.location.search);
-  const requestedApiBaseUrl = params.get('apiBaseUrl');
-  if (requestedApiBaseUrl) {
-    try {
-      const requested = new URL(requestedApiBaseUrl);
-      const allowedHosts = new Set([
-        'localhost',
-        '127.0.0.1',
-      ]);
-      if (allowedHosts.has(requested.hostname)) {
-        return requested.origin;
-      }
-    } catch {
-      /* ignore invalid dev fallback URL */
-    }
-  }
-
-  return 'http://127.0.0.1:8000';
-}
-
-async function fetchDashboardJson(apiBaseUrl, path) {
-  const response = await fetch(`${apiBaseUrl}${path}`);
-  if (!response.ok) {
-    throw new Error(`${path}: ${response.status} ${response.statusText}`);
-  }
-  return response.json();
 }
 
 window.__loadLegacyChartData = async function () {
@@ -145,20 +108,7 @@ window.__loadLegacyChartData = async function () {
     return;
   }
 
-  const apiBaseUrl = resolveDevApiBaseUrl();
-  const [manifestResponse, initialResponse] = await Promise.all([
-    fetchDashboardJson(apiBaseUrl, '/api/dashboard-manifest'),
-    fetchDashboardJson(apiBaseUrl, '/api/dashboard-initial-data'),
-  ]);
-  window.__API_BASE_URL__ = apiBaseUrl;
-  window.__DASHBOARD_MANIFEST__ = manifestResponse;
-  window.__DASHBOARD_META__ = {
-    data_version: initialResponse.data_version,
-    generated_at: initialResponse.generated_at,
-    cache_status: initialResponse.cache_status,
-  };
-  window.__LEGACY_CHART_DATA__ = initialResponse.data;
-  ALL_DATA = initialResponse.data;
+  throw new Error('Legacy chart shell requires React-injected dashboard data.');
 };
 </script>
 <script type="module">
@@ -168,19 +118,28 @@ const { setupMobileChartControls } = await import(
     : '/legacy/mobile-chart-controls.mjs'
 );
 setupMobileChartControls(document);
-await window.__loadLegacyChartData();
 const legacyPath = location.protocol === 'file:' ? '.' : '/legacy';
+const { setupCoinMenuToggle } = await import(`${legacyPath}/coin-menu-toggle.mjs`);
+setupCoinMenuToggle(document);
+const { initializeCatalog, findManifestCoin, getManifestCoins } = await import(`${legacyPath}/dist/chart-lazy-load.js`);
+await Promise.all([window.__loadLegacyChartData(), initializeCatalog()]);
+if (window.__DASHBOARD_META__?.cache_status === 'sample') {
+  document.getElementById('sampleNotice').hidden = false;
+  document.getElementById('retryDashboard').addEventListener('click', () => window.parent.location.reload());
+}
 await import(`${legacyPath}/dist/chart.js?v=1778110154`);
-const [{ setupMobilePriceChart }, { chartState }, { getManifestCoins }] = await Promise.all([
+const [{ setupMobilePriceChart }, { chartState }, { loadBinancePrices }] = await Promise.all([
   import(`${legacyPath}/mobile-price-chart.mjs`),
   import(`${legacyPath}/dist/chart-logic.js`),
-  import(`${legacyPath}/dist/chart-lazy-load.js`),
+  import(`${legacyPath}/binance-menu.mjs`),
 ]);
 setupMobilePriceChart(document, {
   charts: LightweightCharts,
   coins: getManifestCoins(),
-  selectedCoin: () => chartState.selectedCoins[0],
+  selectedCoin: () => chartState.selectedCoins.at(-1),
   loadCandles: (coinId, signal) => {
+    const coin = findManifestCoin(coinId);
+    if (coin?.binanceOrigin) return loadBinancePrices(coin, signal);
     const load = window.parent.__fetchPriceCandles_frontend;
     if (!load) throw new Error('Price data is unavailable.');
     return load(coinId, signal);

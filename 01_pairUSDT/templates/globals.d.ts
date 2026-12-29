@@ -5,7 +5,6 @@ interface Window {
   __LEGACY_CHART_DATA__?: any;
   __DASHBOARD_META__?: any;
   __DASHBOARD_MANIFEST__?: any;
-  __API_BASE_URL__?: string;
   __DASHBOARD_LOAD_STATE__?: {
     loadedCycles: Set<string>;
     loadingCycles: Map<string, Promise<void>>;
@@ -14,7 +13,6 @@ interface Window {
   ensureCycleLoaded?: (
     coinId: string,
     cycleNumber: number,
-    allowSnapshotReload?: boolean,
     refreshView?: boolean,
   ) => Promise<void>;
   getCycleStatus?: (coinId: string, cycleNumber: number) => string;

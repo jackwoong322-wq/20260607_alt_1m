@@ -3,7 +3,7 @@ import { chartState } from './chart-logic.js';
 import { CYCLE_COLORS } from './chart-logic.js';
 import { drawChart } from './chart-draw.js';
 import {
-  ensureCycleLoaded,
+  ensureSelectionLoaded,
   findManifestCycle,
   getDashboardManifest,
   getCycleDisplayName,
@@ -31,6 +31,23 @@ function collectCycleNumbersForCoin(coinId: string): Set<number> {
 }
 
 // ── Coin List UI ──────────────────────────────────────
+/** Selected coins come first, in the order they were picked. The rest keep their order. */
+function selectedFirst(coins: any[]): any[] {
+  const position = (coin: any) => {
+    const index = chartState.selectedCoins.indexOf(coin.coin_id);
+    return index < 0 ? chartState.selectedCoins.length : index;
+  };
+  return [...coins].sort((a, b) => position(a) - position(b));
+}
+
+function refreshCoinList(): void {
+  const list = document.getElementById('coinList');
+  const input = document.getElementById('searchInput') as HTMLInputElement | null;
+  const scrollTop = list?.scrollTop ?? 0;
+  buildCoinList(input?.value ?? '');
+  if (list) list.scrollTop = scrollTop;
+}
+
 export function buildCoinList(filter: string = ''): void {
   const el = document.getElementById('coinList');
   if (!el) return;
@@ -42,7 +59,7 @@ export function buildCoinList(filter: string = ''): void {
     );
   });
 
-  coins.forEach((d: any) => {
+  selectedFirst(coins).forEach((d: any) => {
     const id = d.coin_id;
     const sel = chartState.selectedCoins.includes(id);
     const div = document.createElement('div');
@@ -59,29 +76,22 @@ export function buildCoinList(filter: string = ''): void {
       <span class="coin-name">${d.name}</span>
     `;
     div.onclick = () => {
-      void toggleCoin(id, div);
+      void toggleCoin(id);
     };
     el.appendChild(div);
   });
 }
 
 async function loadActiveCyclesForSelection(): Promise<void> {
-  const tasks: Promise<void>[] = [];
-  chartState.selectedCoins.forEach((coinId: string) => {
-    chartState.activeCycles.forEach((cycleNumber: number) => {
-      if (isCycleAvailable(coinId, cycleNumber)) {
-        tasks.push(ensureCycleLoaded(coinId, cycleNumber, true, false));
-      }
-    });
-  });
+  const loading = ensureSelectionLoaded([...chartState.selectedCoins], [...chartState.activeCycles]);
 
   buildCycleToggles();
-  await Promise.allSettled(tasks);
+  await loading;
   buildCycleToggles();
   drawChart();
 }
 
-async function toggleCoin(id: string, el: HTMLElement): Promise<void> {
+async function toggleCoin(id: string): Promise<void> {
   const idx = chartState.selectedCoins.indexOf(id);
   if (idx >= 0) {
     // 최소 1개 코인은 항상 선택 상태 유지 (마지막 코인은 해제 불가)
@@ -89,11 +99,10 @@ async function toggleCoin(id: string, el: HTMLElement): Promise<void> {
       return;
     }
     chartState.selectedCoins.splice(idx, 1);
-    el.classList.remove('checked', 'active');
   } else {
     chartState.selectedCoins.push(id);
-    el.classList.add('checked', 'active');
   }
+  refreshCoinList();
   await loadActiveCyclesForSelection();
 }
 

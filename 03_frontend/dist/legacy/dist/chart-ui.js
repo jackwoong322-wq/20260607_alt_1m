@@ -2,7 +2,8 @@
 import { chartState } from './chart-logic.js';
 import { CYCLE_COLORS } from './chart-logic.js';
 import { drawChart } from './chart-draw.js';
-import { ensureCycleLoaded, findManifestCycle, getDashboardManifest, getCycleDisplayName, getCycleStatus, getManifestCoins, isCycleAvailable, } from './chart-lazy-load.js';
+import { ensureSelectionLoaded, findManifestCycle, getDashboardManifest, getCycleDisplayName, getCycleStatus, getManifestCoins, isCycleAvailable, } from './chart-lazy-load.js';
+import { isFavorite, setFavoritesOnly, showsFavoritesOnly, toggleFavorite } from '../coin-favorites.mjs';
 /** 매니페스트 + 이미 로드된 ALL_DATA에서 사이클 번호만 모음 (가짜 1~5 폴백 없음) */
 function collectCycleNumbersForCoin(coinId) {
     const nums = new Set();
@@ -21,16 +22,38 @@ function collectCycleNumbersForCoin(coinId) {
     return nums;
 }
 // ── Coin List UI ──────────────────────────────────────
+/** Selected coins come first, in the order they were picked. The rest keep their order. */
+function selectedFirst(coins) {
+    const position = (coin) => {
+        const index = chartState.selectedCoins.indexOf(coin.coin_id);
+        return index < 0 ? chartState.selectedCoins.length : index;
+    };
+    return [...coins].sort((a, b) => position(a) - position(b));
+}
+function refreshCoinList() {
+    const list = document.getElementById('coinList');
+    const input = document.getElementById('searchInput');
+    const scrollTop = list?.scrollTop ?? 0;
+    buildCoinList(input?.value ?? '');
+    if (list)
+        list.scrollTop = scrollTop;
+}
 export function buildCoinList(filter = '') {
     const el = document.getElementById('coinList');
     if (!el)
         return;
     el.innerHTML = '';
-    const coins = getManifestCoins().filter((d) => {
-        return ((d.symbol || '').toLowerCase().includes(filter.toLowerCase()) ||
-            (d.name || '').toLowerCase().includes(filter.toLowerCase()));
-    });
-    coins.forEach((d) => {
+    const query = filter.trim().toLowerCase();
+    const number = /^#?b\d+$/i.test(query) ? query.replace(/^#?b/, '#B') : null;
+    const favoritesOnly = showsFavoritesOnly();
+    document.getElementById('allCoinsView')?.setAttribute('aria-pressed', String(!favoritesOnly));
+    document.getElementById('favoriteCoinsView')?.setAttribute('aria-pressed', String(favoritesOnly));
+    // Selected coins stay listed so they can always be removed from the chart.
+    const coins = getManifestCoins().filter((d) => (!favoritesOnly || isFavorite(d) || chartState.selectedCoins.includes(d.coin_id)) && (
+        (d.symbol || '').toLowerCase().includes(query) ||
+        (d.name || '').toLowerCase().includes(query) ||
+        (number && d.binanceNumber?.startsWith(number))));
+    selectedFirst(coins).forEach((d) => {
         const id = d.coin_id;
         const sel = chartState.selectedCoins.includes(id);
         const div = document.createElement('div');
@@ -42,31 +65,49 @@ export function buildCoinList(filter = '') {
           <polyline points="1,4 3,6 7,2" fill="none" stroke="#080c14" stroke-width="1.5"/>
         </svg>
       </div>
-      <span class="coin-rank">#${d.rank || '?'}</span>
-      <span class="coin-symbol">${d.symbol}</span>
-      <span class="coin-name">${d.name}</span>
+      <span class="coin-rank"></span>
+      <span class="coin-symbol"></span>
+      <span class="coin-name"></span>
+      <button type="button" class="coin-star"></button>
     `;
+        const star = div.querySelector('.coin-star');
+        star.textContent = isFavorite(d) ? '★' : '☆';
+        star.setAttribute('aria-label', `Favorite ${d.symbol}`);
+        star.setAttribute('aria-pressed', String(isFavorite(d)));
+        star.onclick = (event) => {
+            event.stopPropagation(); // Starring a coin must not select it.
+            toggleFavorite(d);
+            refreshCoinList();
+            // The rows were rebuilt, so return the focus for keyboard users.
+            const row = [...el.children].find((item) => item.dataset.id === id);
+            (row?.querySelector('.coin-star') ?? document.getElementById('favoriteCoinsView'))?.focus({ preventScroll: true });
+        };
+        div.querySelector('.coin-rank').textContent = d.binanceNumber ?? '#' + (d.rank || '?');
+        div.querySelector('.coin-symbol').textContent = d.symbol;
+        div.querySelector('.coin-name').textContent = d.binanceOrigin ? 'USDT' : d.name;
         div.onclick = () => {
-            void toggleCoin(id, div);
+            void toggleCoin(id);
         };
         el.appendChild(div);
     });
+    const hint = favoritesOnly && !query && !coins.some(isFavorite)
+        ? 'Tap ☆ next to a coin in ALL to add it here.'
+        : coins.length ? '' : 'No coins found.';
+    if (hint) {
+        const message = document.createElement('div');
+        message.className = 'coin-list-empty';
+        message.textContent = hint;
+        el.appendChild(message);
+    }
 }
 async function loadActiveCyclesForSelection() {
-    const tasks = [];
-    chartState.selectedCoins.forEach((coinId) => {
-        chartState.activeCycles.forEach((cycleNumber) => {
-            if (isCycleAvailable(coinId, cycleNumber)) {
-                tasks.push(ensureCycleLoaded(coinId, cycleNumber, true, false));
-            }
-        });
-    });
+    const loading = ensureSelectionLoaded([...chartState.selectedCoins], [...chartState.activeCycles]);
     buildCycleToggles();
-    await Promise.allSettled(tasks);
+    await loading;
     buildCycleToggles();
     drawChart();
 }
-async function toggleCoin(id, el) {
+async function toggleCoin(id) {
     const idx = chartState.selectedCoins.indexOf(id);
     if (idx >= 0) {
         // 최소 1개 코인은 항상 선택 상태 유지 (마지막 코인은 해제 불가)
@@ -74,12 +115,11 @@ async function toggleCoin(id, el) {
             return;
         }
         chartState.selectedCoins.splice(idx, 1);
-        el.classList.remove('checked', 'active');
     }
     else {
         chartState.selectedCoins.push(id);
-        el.classList.add('checked', 'active');
     }
+    refreshCoinList();
     await loadActiveCyclesForSelection();
 }
 function clearAll() {
@@ -317,6 +357,15 @@ if (searchInput) {
     searchInput.addEventListener('input', (e) => {
         const target = e.target;
         buildCoinList(target?.value ?? '');
+        document.getElementById('coinList').scrollTop = 0;
+    });
+}
+
+for (const [id, favoritesOnly] of [['allCoinsView', false], ['favoriteCoinsView', true]]) {
+    document.getElementById(id)?.addEventListener('click', () => {
+        setFavoritesOnly(favoritesOnly);
+        buildCoinList(searchInput?.value ?? '');
+        document.getElementById('coinList').scrollTop = 0;
     });
 }
 
