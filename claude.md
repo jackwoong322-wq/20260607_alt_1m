@@ -59,7 +59,7 @@
 > ✅ GATE 4: 판단 완료 → STEP 5 진행
 
 ### STEP 5 — 보고서 & 마무리
-- /reports/YYYYMMDD_N.md 저장 (예: `reports/20261205_14.md`, 제목 `# YYYYMMDD Issue #N - ...`)
+- `reports/NNN_YYYYMMDD_한글_제목.md` 저장. 기존 번호를 유지하고 다음 번호를 사용한다. 수정·검토 내용을 한글 제목으로 쓰고 이슈 번호는 첫 제목 끝에 병기한다.
 - gh issue comment 등록
 - 커밋(Closes #N) → 푸시 → PR → 머지
 
@@ -68,9 +68,9 @@
 ---
 
 ## 문서 파일 명명 규칙
-- 새로 만드는 문서 파일(`reports/`, `문서/` 등의 .md)은 **파일명 앞에 작성 일자 `YYYYMMDD_`** 를 붙인다
-  - 예: `reports/20261205_14.md`, `문서/20261205_화면_사양서_대시보드.md`
-- 문서 첫 제목(H1)도 일자로 시작한다: `# 20261205 Issue #14 - ...`
+- `reports/` 파일명은 `AGENTS.md`와 `workflow_rules.md`의 세 자리 번호 및 작성일 규칙을 따른다.
+- `문서/` 파일명은 기존처럼 작성 일자 `YYYYMMDD_`를 앞에 붙인다.
+- 문서 첫 제목(H1)도 일자로 시작한다. 예시는 `# 20261205 데이터베이스 저장 절차 문서화 및 문서 작성일 표기 규칙 추가 (이슈 #14)`이다.
 - 일자는 작성일(KST) 기준. 기존 파일은 git 최초 추가일로 일괄 변경됨 (#14)
 - 예외: README.md, AGENTS.md, CLAUDE.md, *_rules.md 등 상시 갱신 문서, temp/ 작업 메모
 - (로컬 전용) PreToolUse 훅 `.claude/hooks/require-dated-doc.js` 가 일자 없는 새 문서 생성을 차단

@@ -26,7 +26,7 @@ Binance 일봉(USDT 페어)을 수집해 BTC 사이클 템플릿 기준으로 �
 | `state/`, `문서/` | 예측 시스템 사양서, 화면 사양서 |
 
 백엔드(FastAPI, Render 배포 `https://two0260317-alt.onrender.com`)와 `04_frontend_0222fb`는 **별도 저장소**에서 관리한다.
-프론트의 `/api/*` 요청은 `vercel.json` rewrite로 Render 백엔드에 프록시된다.
+`03_frontend`는 Supabase에서 데이터를 직접 읽으며 백엔드를 호출하지 않는다. `vercel.json`의 `/api/*` rewrite와 Vite 프록시는 백엔드를 다시 연결할 때를 위해 남겨 두었다.
 
 ---
 
@@ -43,6 +43,10 @@ Binance 일봉(USDT 페어)을 수집해 BTC 사이클 템플릿 기준으로 �
 | 034 | `034_generate_subboxes.py` | 메인 박스 기반 서브박스 계산 | `coin_sub_boxes` |
 | 035 | `035_analyze_bear_subboxes.py` | 하락장 서브박스 통계 분석 | `coin_sub_boxes` (조회) |
 | 042 | `042_backtest_subbox_strategy.py` | 서브박스 하단 돌파 숏 전략 백테스트 | `coin_sub_boxes` (조회) |
+
+### 일부 기간에만 일봉이 있는 알트코인
+
+021은 BTC 고점일부터 다음 고점일 전날까지의 첫 유효 일봉 종가를 100으로 삼는다. BTC 고점일이 0일이고 첫 일봉이 800일째라면 차트는 800일째부터 가격을 표시한다. 유효한 일봉이 하나도 없는 사이클은 건너뛴다. 기존 일봉으로 다시 계산하려면 변경 코드가 반영된 브랜치에서 `pipeline-analyze.yml`의 `run_mode=analyze`로 021과 031을 실행한다.
 
 ### Supabase 저장 방식
 021·031·032·034 는 공용 헬퍼 `lib/common/supabase_sync` 로 테이블을 교체한다 (`replace_rows_by_key`, 032 는 `replace_rows`). ("삭제 → 삽입" 방식은 쓰지 않는다)
@@ -93,6 +97,13 @@ cd 03_frontend
 npm install
 npm run dev
 ```
+
+프론트엔드는 다음 두 변수로 Supabase에 연결한다. 둘 중 하나라도 없으면 샘플 데이터를 표시한다.
+
+- `VITE_SUPABASE_URL`: `https://<프로젝트 ID>.supabase.co`
+- `VITE_SUPABASE_ANON_KEY`: 공개용 키(`sb_publishable_...` 또는 `anon`). 브라우저에 공개되므로 비밀 키(`sb_secret_...`, `service_role`)는 넣지 않는다.
+
+배포 환경은 Vercel의 Environment Variables에 등록한다. 로컬은 `03_frontend/.env.development.local`에 저장한다. `.env.local`에 넣으면 `npm run build`가 커밋 대상인 `dist/`에 키를 포함하므로 쓰지 않는다.
 
 ---
 
