@@ -5,6 +5,7 @@ import pandas as pd
 
 from lib.common.config import (
     FEATURE_COLS,
+    PARTIAL_CYCLE_LABEL,
     TARGET_HI,
     TARGET_LO,
     TARGET_DUR,
@@ -15,6 +16,11 @@ from lib.common.utils import _log1p, _signed_log1p
 
 def is_current_cycle_name(value) -> bool:
     return "Current" in str(value or "")
+
+
+def is_partial_cycle_name(value) -> bool:
+    """021 marks cycles whose first price is later than the BTC peak day."""
+    return PARTIAL_CYCLE_LABEL in str(value or "")
 
 
 def previous_available_cycle_number(cycle_numbers, cycle_num: int) -> int | None:

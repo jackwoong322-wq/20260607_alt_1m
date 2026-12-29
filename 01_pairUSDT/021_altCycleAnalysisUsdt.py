@@ -4,15 +4,15 @@ BTC cycle template analyzer for USDT pairs.
 - Data source: Supabase ohlcv table
 - Result tables: alt_cycle_data, alt_cycle_summary
 - BTC cycle_number/cycle_name/peak_date templates are applied to every alt.
-- Alt cycles are skipped when no exact OHLCV row exists on the BTC cycle start date.
-- Alt close/high/low rates are normalized by that alt close on the BTC cycle start date.
+- Alt prices use the first valid close inside each BTC cycle as 100.
+- Missing days stay empty. Day numbers always count from the BTC peak.
 """
 
 import pandas as pd
 from datetime import datetime, timezone
 import requests
 
-from lib.common.config import SUPABASE_ANON_KEY, SUPABASE_URL
+from lib.common.config import PARTIAL_CYCLE_LABEL, SUPABASE_ANON_KEY, SUPABASE_URL
 from lib.common.supabase_sync import replace_rows_by_key
 
 
@@ -268,37 +268,57 @@ def build_btc_cycle_templates(btc_df: pd.DataFrame) -> list[dict]:
     return templates
 
 
-def get_row_at_timestamp(df: pd.DataFrame, ts: int):
-    rows = df[df["timestamp"] == ts]
-    if rows.empty:
+# 초기 거래일 원본에는 종가의 수십억 배인 고가 같은 오류가 있다. 종가와 이 배수 이상 벌어진 값은 믿지 않는다.
+MAX_WICK_RATIO = 5
+
+
+def _replace_bad_wicks(window: pd.DataFrame) -> pd.DataFrame:
+    close = window["close"]
+    return window.assign(
+        high=window["high"].where(window["high"] <= close * MAX_WICK_RATIO, close),
+        low=window["low"].where(window["low"] >= close / MAX_WICK_RATIO, close),
+    )
+
+
+def _cycle_window(
+    df: pd.DataFrame, template: dict, *, allow_partial: bool
+) -> tuple[pd.DataFrame, float, str] | None:
+    """Use one price basis for both the plotted series and its menu summary."""
+    if df.empty:
         return None
-    return rows.iloc[0]
-
-
-def _cycle_window_df(df: pd.DataFrame, template: dict) -> pd.DataFrame:
     peak_ts = int(template["peak_ts"])
     next_peak_ts = template.get("next_peak_ts")
     mask = df["timestamp"] >= peak_ts
-    if next_peak_ts:
+    if next_peak_ts is not None:
         mask &= df["timestamp"] < int(next_peak_ts)
-    return df[mask].copy().reset_index(drop=True)
+    window = df.loc[mask]
+    if window.empty:
+        return None
+    prices = window[["close", "high", "low"]]
+    valid = (prices.gt(0) & prices.lt(float("inf"))).all(axis=1)
+    window = window.loc[valid].sort_values("timestamp").reset_index(drop=True)
+    if window.empty:
+        return None
+    first = window.iloc[0]
+    name = str(template["cycle_name"])
+    if int(first["timestamp"]) != peak_ts:
+        if not allow_partial:
+            return None
+        name += f" · {PARTIAL_CYCLE_LABEL}"
+        window = _replace_bad_wicks(window)
+    return window, float(first["close"]), name
 
 
 def calculate_cycle_by_btc_template(
     df: pd.DataFrame,
     template: dict,
+    *,
+    allow_partial: bool = False,
 ) -> list[dict]:
-    start_row = get_row_at_timestamp(df, int(template["peak_ts"]))
-    if start_row is None:
+    window = _cycle_window(df, template, allow_partial=allow_partial)
+    if window is None:
         return []
-
-    base_close = float(start_row["close"])
-    if base_close <= 0:
-        return []
-
-    cycle_df = _cycle_window_df(df, template)
-    if cycle_df.empty:
-        return []
+    cycle_df, base_close, cycle_name = window
 
     peak_ts = int(template["peak_ts"])
     records = []
@@ -307,7 +327,7 @@ def calculate_cycle_by_btc_template(
         records.append(
             {
                 "cycle_number": int(template["cycle_number"]),
-                "cycle_name": str(template["cycle_name"]),
+                "cycle_name": cycle_name,
                 "days_since_peak": int((row_ts - peak_ts) // ONE_DAY_MS),
                 "timestamp": ms_to_date(row_ts),
                 "close_price": row["close"],
@@ -326,22 +346,17 @@ def calculate_cycle_by_btc_template(
 def build_summary_by_btc_templates(
     df: pd.DataFrame,
     templates: list[dict],
+    *,
+    allow_partial: bool = False,
 ) -> list[dict]:
     summaries = []
     prev_summary = None
 
     for template in templates:
-        start_row = get_row_at_timestamp(df, int(template["peak_ts"]))
-        if start_row is None:
+        window = _cycle_window(df, template, allow_partial=allow_partial)
+        if window is None:
             continue
-
-        base_close = float(start_row["close"])
-        if base_close <= 0:
-            continue
-
-        cycle_df = _cycle_window_df(df, template)
-        if cycle_df.empty:
-            continue
+        cycle_df, base_close, cycle_name = window
 
         if template.get("is_current"):
             low_ts, low_price, low_pct_from_peak = None, None, None
@@ -367,8 +382,9 @@ def build_summary_by_btc_templates(
 
         summary = {
             "cycle_number": int(template["cycle_number"]),
-            "cycle_name": str(template["cycle_name"]),
+            "cycle_name": cycle_name,
             "peak_date": template["peak_date"],
+            "base_date": ms_to_date(int(cycle_df.iloc[0]["timestamp"])),
             "peak_price": base_close,
             "peak_pct_from_low": (
                 round(peak_pct_from_low, 2)
@@ -482,24 +498,22 @@ def date_diff_days(date_from: str, date_to: str) -> int:
 
 def print_coin_result(summaries: list[dict]):
     for s in summaries:
-        # Peak 라인
+        base_date = s.get("base_date", s["peak_date"])
+        if base_date != s["peak_date"]:
+            print(f"  BTC peak: {s['peak_date']}")
+        peak_str = f"  Base : {base_date} @ {s['peak_price']:>14,.4f} USDT"
         if s["peak_pct_from_low"] is not None and s["prev_low_date"]:
-            days = date_diff_days(s["prev_low_date"], s["peak_date"])
-            peak_str = (
-                f"  Peak : {s['peak_date']} @ {s['peak_price']:>14,.4f} USDT"
-                f"  (+{s['peak_pct_from_low']:.1f}% from prev low in {days}d)"
-            )
-        else:
-            peak_str = f"  Peak : {s['peak_date']} @ {s['peak_price']:>14,.4f} USDT"
+            days = date_diff_days(s["prev_low_date"], base_date)
+            peak_str += f"  ({s['peak_pct_from_low']:+.1f}% from prev low in {days}d)"
         print(peak_str)
 
         # Low 라인
         if s["low_date"]:
             if s["low_pct_from_peak"] is not None:
-                days = date_diff_days(s["peak_date"], s["low_date"])
+                days = date_diff_days(base_date, s["low_date"])
                 low_str = (
                     f"   Low : {s['low_date']} @ {s['low_price']:>14,.4f} USDT"
-                    f"  ({s['low_pct_from_peak']:.1f}% from prev peak in {days}d)"
+                    f"  ({s['low_pct_from_peak']:.1f}% from base in {days}d)"
                 )
             else:
                 low_str = f"   Low : {s['low_date']} @ {s['low_price']:>14,.4f} USDT"
@@ -550,7 +564,7 @@ def main():
     print("BTC-template cycle analysis start (USDT pairs)")
     print("  DB MODE    : supabase")
     print("  Cycle basis: BTC peak-date template")
-    print("  Alt base   : close on exact BTC cycle start date")
+    print("  Alt base   : first valid close within each BTC cycle")
     print("  Incremental: disabled, full recalculation")
     print("=" * 60)
 
@@ -607,15 +621,16 @@ def main():
         print(f"  Data {len(df)} rows ({df['date'].iloc[0]} ~ {df['date'].iloc[-1]})")
         all_records = []
         skipped_cycles = 0
+        allow_partial = coin_id != btc_coin_id
 
         for template in btc_templates:
-            records = calculate_cycle_by_btc_template(df, template)
+            records = calculate_cycle_by_btc_template(df, template, allow_partial=allow_partial)
             if not records:
                 skipped_cycles += 1
                 continue
             all_records.extend(records)
 
-        summaries = build_summary_by_btc_templates(df, btc_templates)
+        summaries = build_summary_by_btc_templates(df, btc_templates, allow_partial=allow_partial)
         if not all_records or not summaries:
             print(
                 "  - no BTC-template cycles generated "

@@ -79,6 +79,9 @@ BTC_CYCLE_WEIGHT_EXP_COEF = 2.5
 # Cy1 제외 후 사이클별 증가폭으로 추정할 때, 증가폭 산출이 불가할 때 쓰는 기본 증가율 (%)
 BTC_BOTTOM_CYCLE_INCREASE_PCT = 7.0
 
+# 021 이 BTC 고점일 이후 시작한 사이클 이름에 붙이고, 032 가 학습 제외 판단에 쓰는 표시
+PARTIAL_CYCLE_LABEL = "First close = 100"
+
 FEATURE_COLS = [
     "norm_range_pct",
     "norm_hi_change_pct",
