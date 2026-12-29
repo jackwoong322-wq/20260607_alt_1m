@@ -5,6 +5,11 @@
  * - isValidPoint: null/NaN/Infinity 제거로 "Value is null" 방지 (방어적 설계)
  * - setSeriesDataSafe: try-catch로 Lightweight Charts 예외 처리
  */
+/** Text that is put into innerHTML: names and dates come from outside and must not become markup. */
+export function escapeHtml(text: unknown): string {
+  return String(text ?? '').replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
 export function isValidPoint(p: any): boolean {
   if (p?.time == null || p.value == null) return false;
   const t = Number(p.time);

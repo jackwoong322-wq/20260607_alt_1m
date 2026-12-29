@@ -114,6 +114,11 @@ test('the menu shows ranked coins first, then numbered Binance coins', () => {
 test('coin names are never inserted as markup', () => {
   assert.ok(rows().every(item => !/<b>|<img|ODD/.test(item.innerHTML)));
 });
+test('a coin without a symbol or name shows empty text', () => {
+  window.__DASHBOARD_MANIFEST__ = { coins: [{ coin_id: 'blank', cycles }] };
+  menu.buildCoinList();
+  assert.deepEqual([listed()[0], text(rows()[0], 'name'), text(rows()[0], 'rank')], ['', '', '#?']);
+});
 test('only the default coin starts checked', () => {
   assert.deepEqual(rows().filter(item => item.classList.contains('checked')).map(item => item.dataset.id), ['btc']);
 });
@@ -213,6 +218,26 @@ test('removing the last star leaves a hint, and ALL brings every coin back', () 
   assert.match(hint(), /ALL/);
   view('allCoinsView');
   assert.deepEqual(listed(), all);
+});
+test('removing Bitcoin loads the newest cycle of the coin that is left', async t => {
+  const requests = [];
+  const { coins } = window.__DASHBOARD_MANIFEST__;
+  window.__DASHBOARD_MANIFEST__ = { ...window.__DASHBOARD_MANIFEST__, coins: [coins[0],
+    { coin_id: 'eth', symbol: 'ETH', name: 'Ethereum', cycles: [3, 4].map(n => ({ cycle_number: n, cycle_name: `Cycle ${n}`, peak_date: '2025-08-01' })) }] };
+  window.__fetchCycleData_frontend = async (id, number) => {
+    requests.push([id, number]);
+    return { cycle: { cycle_number: number, data: [{ x: 0, close: 100 }] } };
+  };
+  t.after(() => { delete window.__fetchCycleData_frontend; });
+  menu.buildCoinList();
+  row('ETH').onclick();
+  await settle();
+  row('BTC').onclick();
+  await settle();
+  assert.deepEqual(chartState.selectedCoins, ['eth']);
+  assert.deepEqual([...chartState.activeCycles], [4]);
+  assert.deepEqual(requests, [['eth', 4]]);
+  assert.equal(loader.getCycleStatus('eth', 4), 'loaded');
 });
 test('the last selected coin cannot be removed', async () => {
   row('BTC').onclick();

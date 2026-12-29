@@ -41,6 +41,8 @@ type BoxMarksEntry = {
   symbol: string;
   cycleNumber: number;
   cycleRef: any;
+  subBoxes?: any[];
+  subBoxCandidates?: any[];
 };
 
 // ── Cycle Colors ──────────────────────────────────────

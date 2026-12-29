@@ -1,5 +1,6 @@
 // Crosshair tooltip rendering (per-day series values + box info)
 import { chartState } from './chart-logic.js';
+import { escapeHtml } from './chart-series-helpers.js';
 import { timeToDay, findBoxAtDay } from './chart-logic.js';
 import { CYCLE_COLORS, COIN_COLORS } from './chart-logic.js';
 function normalizedRateToUsd(rate, cycle) {
@@ -73,10 +74,10 @@ export function setupTooltip() {
             html += `
         <div class="tt-row">
           <div class="tt-dot" style="background:${r.color}"></div>
-          <div class="tt-label">${label}</div>
+          <div class="tt-label">${escapeHtml(label)}</div>
           <div>
             <div class="tt-val">${r.val.toFixed(2)}%</div>
-            ${r.date ? `<div class="tt-date">${r.date}</div>` : ''}
+            ${r.date ? `<div class="tt-date">${escapeHtml(r.date)}</div>` : ''}
           </div>
         </div>`;
             if (r.boxInfo) {

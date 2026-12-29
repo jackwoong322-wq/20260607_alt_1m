@@ -2,7 +2,7 @@
 import { chartState } from './chart-logic.js';
 import { dayToTime, detectBoxZones, getVisiblePredictionZoneIndexes } from './chart-logic.js';
 import { setSeriesDataSafe, filterValidPoints } from './chart-series-helpers.js';
-import { renderBoxMarks } from './chart-render-overlays.js';
+import { scheduleRedrawBoxMarks } from './chart-render-overlays.js';
 
 declare const LightweightCharts: any;
 
@@ -121,14 +121,7 @@ export function addBoxZoneSeries(
   });
 
   chartState.boxMarksData.push({ zones, cycleLowIdx: cycleMinLowIdx, cycleData: cycle.data, seriesKey: closeKey, coinId, symbol: coinData.symbol, cycleNumber: cycle.cycle_number, cycleRef: cycle });
-  setTimeout(() => {
-    const series = chartState.seriesMap[closeKey];
-    if (!series || !chartState.chart) {
-      console.warn('[SERIES_NULL] addBoxZoneSeries setTimeout', { closeKey, coinId, symbol: coinData.symbol, cycleNum: cycle.cycle_number, hasSeries: !!series, hasChart: !!chartState.chart });
-      return;
-    }
-    renderBoxMarks(zones, cycleMinLowIdx, cycle.data, chartState.chart.timeScale(), series, coinId, coinData.symbol, cycle.cycle_number, cycle);
-  }, 80);
+  setTimeout(scheduleRedrawBoxMarks, 80);
 }
 
 export function addBoxZoneFallback(
@@ -139,14 +132,7 @@ export function addBoxZoneFallback(
     return;
   }
   chartState.boxMarksData.push({ zones: [], cycleLowIdx: cycleMinLowIdx, cycleData: cycle.data, seriesKey: closeKey, coinId, symbol: coinData.symbol, cycleNumber: cycle.cycle_number, cycleRef: cycle });
-  setTimeout(() => {
-    const series = chartState.seriesMap[closeKey];
-    if (!series || !chartState.chart) {
-      console.warn('[SERIES_NULL] addBoxZoneFallback setTimeout', { closeKey, coinId, symbol: coinData.symbol, cycleNum: cycle.cycle_number, hasSeries: !!series, hasChart: !!chartState.chart });
-      return;
-    }
-    renderBoxMarks([], cycleMinLowIdx, cycle.data, chartState.chart.timeScale(), series, coinId, coinData.symbol, cycle.cycle_number, cycle);
-  }, 80);
+  setTimeout(scheduleRedrawBoxMarks, 80);
 }
 
 export function addActiveBoxExtensions(

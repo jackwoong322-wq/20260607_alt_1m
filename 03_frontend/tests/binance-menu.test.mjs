@@ -210,6 +210,10 @@ test('new listings keep the true day offset and disclose their own baseline', as
   assert.match(cycle.cycle_name, /first close/i);
   assert.equal(cycle.peak_date, '2021-11-10');
 });
+test('a cycle without a name is shown by its number', async () => {
+  const unnamed = { ...extra, cycles: [{ cycle_number: 4, peak_date: '2021-11-10' }] };
+  assert.equal((await loadBinanceCycle(unnamed, 4, response([candle(0)]))).cycle_name, 'Cycle 4');
+});
 test('empty periods never invent a series or price', async () => {
   const cycle = await loadBinanceCycle(extra, 4, response([]));
   assert.deepEqual(cycle.data, []);
@@ -223,6 +227,34 @@ test('rejects failed requests and malformed payloads', async () => {
 test('skips invalid prices, duplicates and candles outside the cycle', async () => {
   const cycle = await loadBinanceCycle(extra, 4, response([null, candle(-1), candle(0), candle(0), candle(1, 0), candle(3000)]));
   assert.equal(cycle.data.length, 1);
+});
+test('each kind of malformed candle is dropped on its own', async () => {
+  const time = start + day;
+  const bad = {
+    'half a day': [time + day / 2, '2', '4', '1', '2'], 'time zero': [0, '2', '4', '1', '2'], 'not a time': ['x', '2', '4', '1', '2'],
+    'time out of range': [8.64e15 + day, '2', '4', '1', '2'],
+    'high below close': [time, '2', '2.5', '1', '3'], 'low above open': [time, '2', '4', '2.5', '3'],
+    'zero low': [time, '2', '4', '0', '2'], 'infinite high': [time, '2', 'Infinity', '1', '2'], 'an object': { time },
+  };
+  for (const [name, row] of Object.entries(bad)) assert.deepEqual(await loadBinancePrices(extra, undefined, response([row])), [], name);
+  assert.deepEqual(await loadBinancePrices(extra, undefined, response([[time, '2', '2', '2', '2']])), [{ date: '2021-11-11', open: 2, high: 2, low: 2, close: 2 }]);
+});
+test('a candle that opens at this very moment is included', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: start + 2 * day });
+  const today = { ...extra, cycles: [{ ...templates[0], peak_date: '2021-11-12', next_peak_date: undefined }] };
+  const number = templates[0].cycle_number;
+  assert.deepEqual((await loadBinanceCycle(today, number, response([candle(2)]))).data.map(point => point.x), [0]);
+});
+test('the last day a date can hold is still a day', async () => {
+  assert.equal((await loadBinancePrices(extra, undefined, response([[8.64e15, '2', '4', '1', '2']]))).length, 1);
+});
+test('cycles are ordered by peak date, and the last hour before the next peak stays in the old one', async () => {
+  const mixed = { coins: [{ symbol: 'BTC', coin_id: 'btc', cycles: [templates[1], { cycle_number: 9, peak_date: 'unknown' }, templates[0]] }] };
+  const coin = mergeCatalog(mixed, snapshot).coins[1];
+  assert.deepEqual(coin.cycles.map(cycle => [cycle.cycle_number, cycle.next_peak_date]), [[4, '2025-10-06'], [5, undefined]]);
+  const last = (Date.UTC(2025, 9, 6) - start) / day;
+  const cycle = await loadBinanceCycle(coin, 4, response([candle(last - 1), candle(last)]));
+  assert.deepEqual(cycle.data.map(point => point.x), [last - 1]);
 });
 test('the mobile price view uses raw daily prices with the same market and abort support', async () => {
   const { fetcher, requests } = pages([candle(0)]);

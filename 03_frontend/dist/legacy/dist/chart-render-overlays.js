@@ -1,5 +1,6 @@
 // Overlay elements: box marks, bear/bull labels, cycle low & prediction markers
 import { chartState } from './chart-logic.js';
+import { escapeHtml } from './chart-series-helpers.js';
 import { getBtcAnchorInfo, getPhaseBoxStatsForSymbol, dayToTime, timeToDay, getScenarioKey, SCENARIO_STYLE, getVisiblePredictionZoneIndexes, getVisiblePredictionDayRanges } from './chart-logic.js';
 function normalizedRateToUsd(rate, cycleRef) {
     const basePrice = Number(cycleRef?.peak_price);
@@ -70,11 +71,8 @@ function formatBoxLabel(prefix, boxNo, rate, usdValue, changePct, days, suffix =
 function clampCoordToVisible(timeScale, day, overlayWidth) {
     if (overlayWidth <= 0)
         return 0;
-    const coordToTime = timeScale.coordinateToTime;
-    if (typeof coordToTime !== 'function')
-        return 0;
-    const tLeft = coordToTime(0);
-    const tRight = coordToTime(overlayWidth);
+    const tLeft = timeScale.coordinateToTime(0);
+    const tRight = timeScale.coordinateToTime(overlayWidth);
     const dayLeft = timeToDay(tLeft);
     const dayRight = timeToDay(tRight);
     const result = dayLeft != null && day < dayLeft ? 0 : dayRight != null && day > dayRight ? overlayWidth : Math.floor(overlayWidth / 2);
@@ -105,7 +103,7 @@ function formatSubBoxRange(box) {
         return '';
     return `${lower.toFixed(1)}~${upper.toFixed(1)}%`;
 }
-export function renderSubBoxMarks(subBoxes, candidates, timeScale, series, coinId, coinSymbol, cycleNumber) {
+function renderSubBoxMarks(subBoxes, candidates, timeScale, series, coinId, coinSymbol, cycleNumber) {
     if (!series || !timeScale) {
         console.warn('[SERIES_NULL] renderSubBoxMarks', { coinId, coinSymbol, cycleNumber, hasSeries: !!series, hasTimeScale: !!timeScale });
         return;
@@ -137,6 +135,8 @@ export function renderSubBoxMarks(subBoxes, candidates, timeScale, series, coinI
             return;
         const left = Math.max(0, Math.min(x1, x2));
         const right = Math.min(overlayWidth, Math.max(x1, x2));
+        if (left >= right)
+            return; // Entirely outside the view.
         const width = Math.max(12, right - left);
         const top = Math.max(18, Math.min(chartHeight - 28, y - 26));
         const bracket = document.createElement('div');
@@ -161,7 +161,7 @@ export function renderSubBoxMarks(subBoxes, candidates, timeScale, series, coinI
         chartState.boxMarkEls.push(label);
     });
 }
-export function renderBoxMarks(zones, cycleLowIdx, cycleData, timeScale, series, coinId, coinSymbol, cycleNumber, cycleRef) {
+function renderBoxMarks(zones, cycleLowIdx, cycleData, timeScale, series, coinId, coinSymbol, cycleNumber, cycleRef) {
     if (!series || !timeScale) {
         console.warn('[SERIES_NULL] renderBoxMarks', { coinId, coinSymbol, cycleNumber, hasSeries: !!series, hasTimeScale: !!timeScale });
         return;
@@ -684,11 +684,11 @@ export function renderBoxMarks(zones, cycleLowIdx, cycleData, timeScale, series,
                             reasonLine +
                             '<div class="bt-row"><span class="bt-key">고점일</span><span class="bt-val">Day ' +
                             hiDayDisp +
-                            (hiDateDisp ? ' (' + hiDateDisp + ')' : '') +
+                            (hiDateDisp ? ' (' + escapeHtml(hiDateDisp) + ')' : '') +
                             '</span></div>' +
                             '<div class="bt-row"><span class="bt-key">저점일</span><span class="bt-val">Day ' +
                             loDayDisp +
-                            (loDateDisp ? ' (' + loDateDisp + ')' : '') +
+                            (loDateDisp ? ' (' + escapeHtml(loDateDisp) + ')' : '') +
                             '</span></div>';
                     const rect = chartEl.getBoundingClientRect();
                     tooltip.style.display = 'block';
@@ -765,7 +765,7 @@ export function renderBoxMarks(zones, cycleLowIdx, cycleData, timeScale, series,
         tooltip.innerHTML = `
       <div class="bt-title" style="color:#00d4ff">★ CYCLE LOW</div>
       <div class="bt-row"><span class="bt-key">저점</span><span class="bt-val" style="color:#00d4ff">${lowD.low.toFixed(2)}%</span></div>
-      <div class="bt-row"><span class="bt-key">날짜</span><span class="bt-val">${lowD.date || ''}</span></div>
+      <div class="bt-row"><span class="bt-key">날짜</span><span class="bt-val">${escapeHtml(lowD.date)}</span></div>
       <div class="bt-row"><span class="bt-key">Day</span><span class="bt-val">${lowD.x}</span></div>
     `;
         const rect = chartEl.getBoundingClientRect();
@@ -904,7 +904,7 @@ export function renderBoxMarks(zones, cycleLowIdx, cycleData, timeScale, series,
     }
 }
 // ── Bear/Bull labels ──────────────────────────────────
-function renderBearBullLabels(segments, timeScale, series) {
+export function renderBearBullLabels(segments, timeScale, series) {
     clearBearBullLabels();
     if (!chartState.showBearBull || segments.length === 0)
         return;
@@ -953,5 +953,6 @@ function redrawBoxMarks() {
             return;
         const ts = chartState.chart.timeScale();
         renderBoxMarks(d.zones, d.cycleLowIdx, d.cycleData, ts, series, d.coinId, d.symbol, d.cycleNumber, d.cycleRef);
+        renderSubBoxMarks(d.subBoxes ?? [], d.subBoxCandidates ?? [], ts, series, d.coinId, d.symbol, d.cycleNumber);
     });
 }

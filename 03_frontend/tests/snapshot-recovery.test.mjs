@@ -17,7 +17,7 @@ async function dataFetcher(range = async table => ({ data: tables[table] ?? [], 
   globalThis.supabaseRange = range;
   const stub = `export const isSupabaseConfigured = true;
     const query = table => new Proxy({}, { get: (_, key) => key === 'then' ? undefined
-      : key === 'range' ? () => supabaseRange(table) : () => query(table) });
+      : key === 'range' ? () => supabaseRange(table) : (...args) => { if (key === 'eq') globalThis.supabaseFilters?.push([table, ...args]); return query(table); } });
     export const supabase = { from: query };`;
   const { outputFiles } = await build({
     entryPoints: [fileURLToPath(new URL('../src/lib/dataFetcher.ts', import.meta.url))],
@@ -41,6 +41,16 @@ test('the dashboard opens from Supabase without any backend request', async t =>
   assert.equal(manifest.data_version, initial.data_version);
   assert.notEqual(initial.cache_status, 'sample');
   assert.equal(fetcher.mock.callCount(), 0);
+});
+test('the first cycle is read with the database ID, not the symbol', async t => {
+  noFetch(t);
+  globalThis.supabaseFilters = [];
+  t.after(() => { delete globalThis.supabaseFilters; });
+  const row = { coin_id: 'bitcoin', cycle_number: 5, cycle_name: 'Current Cycle (2025)', peak_date: '2025-10-06' };
+  const rows = { ...tables, coins: [{ id: 'bitcoin', symbol: 'btc', name: 'Bitcoin', rank: 1 }], alt_cycle_summary: [row] };
+  await (await dataFetcher(async table => ({ data: rows[table] ?? [], error: null }))).fetchDashboardSnapshot();
+  const ids = supabaseFilters.filter(([table, column]) => table === 'alt_cycle_data' && column === 'coin_id').map(item => item[2]);
+  assert.deepEqual([...new Set(ids)], ['bitcoin']);
 });
 test('a cycle opens from Supabase without any backend request', async t => {
   const fetcher = noFetch(t);
@@ -132,6 +142,13 @@ test('a failed coin does not block the others and can be retried', async t => {
 test('the provider is found on the parent page of the chart frame', async t => {
   await selection(t, null);
   window.parent = { __fetchCycleData_frontend: async () => ({ cycle: { cycle_number: 5, data: [{ x: 0 }] } }) };
+  t.after(() => { delete window.parent; });
+  await loader.ensureCycleLoaded('eth', 5);
+  assert.deepEqual(statuses('eth'), ['loaded']);
+});
+test('a chart frame that may not read its parent uses its own provider', async t => {
+  await selection(t);
+  Object.defineProperty(window, 'parent', { configurable: true, get() { throw new Error('cross-origin'); } });
   t.after(() => { delete window.parent; });
   await loader.ensureCycleLoaded('eth', 5);
   assert.deepEqual(statuses('eth'), ['loaded']);

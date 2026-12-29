@@ -120,24 +120,23 @@ export function getCycleStatus(
 }
 
 function mergeCycle(coinId: string, cycle: any): void {
-  if (!ALL_DATA[coinId]) {
+  let coinData = ALL_DATA[coinId];
+  if (!coinData) {
     const manifestCoin = findManifestCoin(coinId);
-    ALL_DATA[coinId] = {
+    coinData = ALL_DATA[coinId] = {
       symbol: manifestCoin?.symbol || coinId,
       name: manifestCoin?.name || coinId,
       rank: manifestCoin?.rank,
       cycles: [],
     };
   }
-  if (!Array.isArray(ALL_DATA[coinId].cycles)) {
-    ALL_DATA[coinId].cycles = [];
-  }
+  const cycles = Array.isArray(coinData.cycles) ? coinData.cycles : (coinData.cycles = []);
   const cycleNumber = Number(cycle.cycle_number);
-  const idx = ALL_DATA[coinId].cycles.findIndex(
+  const idx = cycles.findIndex(
     (item: any) => Number(item.cycle_number) === cycleNumber,
   );
-  if (idx >= 0) ALL_DATA[coinId].cycles[idx] = cycle;
-  else ALL_DATA[coinId].cycles.push(cycle);
+  if (idx >= 0) cycles[idx] = cycle;
+  else cycles.push(cycle);
 }
 
 function refreshDashboardView(): void {

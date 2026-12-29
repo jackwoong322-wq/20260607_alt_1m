@@ -2,7 +2,7 @@
 import { chartState } from './chart-logic.js';
 import { dayToTime, detectBoxZones, getVisiblePredictionZoneIndexes } from './chart-logic.js';
 import { setSeriesDataSafe, filterValidPoints } from './chart-series-helpers.js';
-import { renderBoxMarks } from './chart-render-overlays.js';
+import { scheduleRedrawBoxMarks } from './chart-render-overlays.js';
 // z.hi / z.lo / z.startX / z.endX 가 하나라도 NaN/null 이면 skip
 function isValidZone(z) {
     return (z != null &&
@@ -98,14 +98,7 @@ export function addBoxZoneSeries(coinId, coinData, cycle, cycleNum, cycleMinLowI
         addBoxFillSeries(z, zi, fillTop, fillBot, coinId, coinData, cycle, cycleNum);
     });
     chartState.boxMarksData.push({ zones, cycleLowIdx: cycleMinLowIdx, cycleData: cycle.data, seriesKey: closeKey, coinId, symbol: coinData.symbol, cycleNumber: cycle.cycle_number, cycleRef: cycle });
-    setTimeout(() => {
-        const series = chartState.seriesMap[closeKey];
-        if (!series || !chartState.chart) {
-            console.warn('[SERIES_NULL] addBoxZoneSeries setTimeout', { closeKey, coinId, symbol: coinData.symbol, cycleNum: cycle.cycle_number, hasSeries: !!series, hasChart: !!chartState.chart });
-            return;
-        }
-        renderBoxMarks(zones, cycleMinLowIdx, cycle.data, chartState.chart.timeScale(), series, coinId, coinData.symbol, cycle.cycle_number, cycle);
-    }, 80);
+    setTimeout(scheduleRedrawBoxMarks, 80);
 }
 export function addBoxZoneFallback(coinId, coinData, cycle, cycleMinLowIdx, closeKey, lineSeries) {
     if (!lineSeries) {
@@ -113,14 +106,7 @@ export function addBoxZoneFallback(coinId, coinData, cycle, cycleMinLowIdx, clos
         return;
     }
     chartState.boxMarksData.push({ zones: [], cycleLowIdx: cycleMinLowIdx, cycleData: cycle.data, seriesKey: closeKey, coinId, symbol: coinData.symbol, cycleNumber: cycle.cycle_number, cycleRef: cycle });
-    setTimeout(() => {
-        const series = chartState.seriesMap[closeKey];
-        if (!series || !chartState.chart) {
-            console.warn('[SERIES_NULL] addBoxZoneFallback setTimeout', { closeKey, coinId, symbol: coinData.symbol, cycleNum: cycle.cycle_number, hasSeries: !!series, hasChart: !!chartState.chart });
-            return;
-        }
-        renderBoxMarks([], cycleMinLowIdx, cycle.data, chartState.chart.timeScale(), series, coinId, coinData.symbol, cycle.cycle_number, cycle);
-    }, 80);
+    setTimeout(scheduleRedrawBoxMarks, 80);
 }
 export function addActiveBoxExtensions(coinId, coinData, cycle, cycleNum) {
     if (!cycle.box_zones)

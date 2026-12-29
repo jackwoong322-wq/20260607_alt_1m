@@ -2,9 +2,9 @@
 import { chartState } from './chart-logic.js';
 import { dayToTime, detectBearBull } from './chart-logic.js';
 import { setSeriesDataSafe, filterValidPoints } from './chart-series-helpers.js';
+import { renderBearBullLabels } from './chart-render-overlays.js';
 
 type BearBullSeg = { type: 'BEAR' | 'BULL'; startX: number; endX: number; startVal: number; endVal: number; pct: string; days: number };
-declare function renderBearBullLabels(segs: BearBullSeg[], ts: any, series: any): void;
 declare const LightweightCharts: any;
 
 function getBearBullColors(type: 'BEAR' | 'BULL'): { bgColor: string; lineCol: string } {

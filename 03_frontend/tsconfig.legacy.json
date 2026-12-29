@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": [],
+    "rootDirs": ["legacy-src/chart", "../01_pairUSDT/templates"]
+  },
+  "include": ["legacy-src", "../01_pairUSDT/templates/*.ts"],
+  "exclude": ["../01_pairUSDT/templates/*.test.ts"]
+}

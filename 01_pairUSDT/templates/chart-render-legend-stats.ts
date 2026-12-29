@@ -1,5 +1,6 @@
 // Legend & stats bar rendering
 import { chartState } from './chart-logic.js';
+import { escapeHtml } from './chart-series-helpers.js';
 import {
   findManifestCoin,
   getCycleDisplayName,
@@ -28,19 +29,19 @@ export function updateLegend(items: any[]): void {
     ? '<div style="font-size:9px;color:#4a6080;letter-spacing:0.5px;margin-top:2px;">Based on BTC Historical Data Only</div>'
     : '';
   el.innerHTML =
-    `<div class="legend-title">${coinLabel}</div>${btcNote}` +
+    `<div class="legend-title">${escapeHtml(coinLabel)}</div>${btcNote}` +
     items
       .map(
         (i) => `
       <div class="legend-item">
         <div class="legend-dot" style="background:${i.color}"></div>
         <div>
-          <div>${i.label}${
+          <div>${escapeHtml(i.label)}${
           i.isCurr
             ? ' <span style="color:#FFB800;font-size:9px">●LIVE</span>'
             : ''
         }</div>
-          <div class="legend-info">Peak: ${i.peak}</div>
+          <div class="legend-info">Peak: ${escapeHtml(i.peak)}</div>
         </div>
       </div>
     `,
@@ -81,10 +82,10 @@ export function updateStats(): void {
     if (status !== 'loaded') {
       html += `
       <div class="stat-item">
-        <div class="stat-label">${getCycleDisplayName(
+        <div class="stat-label">${escapeHtml(getCycleDisplayName(
           chartState.selectedCoins[0],
           cycleNumber,
-        ).toUpperCase()}</div>
+        ).toUpperCase())}</div>
         <div class="stat-label" style="margin-top:2px">${statusText}</div>
       </div>
       `;
@@ -93,9 +94,9 @@ export function updateStats(): void {
     if (!cycle.data || cycle.data.length === 0) {
       html += `
       <div class="stat-item">
-        <div class="stat-label">${(cycle.cycle_name || '').toUpperCase()}</div>
+        <div class="stat-label">${escapeHtml((cycle.cycle_name || '').toUpperCase())}</div>
         <div class="stat-label" style="margin-top:2px">Peak: ${
-          cycle.peak_date || '-'
+          escapeHtml(cycle.peak_date || '-')
         }</div>
       </div>
       <div class="stat-item"><div class="stat-label">실측 가격 데이터 없음</div></div>
@@ -109,9 +110,9 @@ export function updateStats(): void {
     const isDown = lastRate < 100;
     html += `
       <div class="stat-item">
-        <div class="stat-label">${cycle.cycle_name.toUpperCase()}</div>
+        <div class="stat-label">${escapeHtml((cycle.cycle_name || `Cycle ${cycleNumber}`).toUpperCase())}</div>
         <div class="stat-label" style="margin-top:2px">Peak: ${
-          cycle.peak_date
+          escapeHtml(cycle.peak_date)
         }</div>
       </div>
       <div class="stat-item">
