@@ -312,8 +312,8 @@ test('the cycle low tooltip follows the pointer inside the chart', t => {
   assert.match(hover(dots()[0]), /저점일 Day 4 \(day-4\)/);
   const low = marks().find(item => item.className === 'cycle-low-mark');
   const top = (y, type) => { hover(low, y, type); return page.crosshairTooltip.style.top; };
-  assert.deepEqual([19, 20, 120, 121].map(y => top(y)), ['4px', '0px', '100px', '90px']);
-  assert.deepEqual([19, 20].map(y => top(y, 'mousemove')), ['4px', '0px']);
+  assert.deepEqual([19, 20, 120, 121].map(y => top(y)), ['4px', '4px', '86px', '86px']);
+  assert.deepEqual([19, 20].map(y => top(y, 'mousemove')), ['4px', '4px']);
 });
 
 // --- Crosshair tooltip ---

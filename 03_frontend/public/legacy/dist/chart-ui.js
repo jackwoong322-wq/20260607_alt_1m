@@ -148,7 +148,7 @@ export function buildCycleToggles() {
         const maxCycle = Math.max(...Array.from(cycleNums));
         chartState.activeCycles = new Set([maxCycle]);
     }
-    [...cycleNums].sort().forEach((n) => {
+    [...cycleNums].sort((a, b) => a - b).forEach((n) => {
         const col = CYCLE_COLORS[n] || CYCLE_COLORS[1];
         let name = `CYCLE ${n}`;
         for (const id of chartState.selectedCoins) {

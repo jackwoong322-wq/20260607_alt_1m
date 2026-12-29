@@ -9,6 +9,8 @@ const { calculateBollingerBands } = await load('chart-series-bb');
 useData(() => sample);
 
 test('a plain chart draws one price line with a value for every recorded day', t => {
+  page.chart.clientWidth = 1e5; // Every day is on screen.
+  t.after(() => { page.chart.clientWidth = 1000; });
   const chart = draw(t, ['bitcoin'], [5]);
   const cycle = ALL_DATA.bitcoin.cycles.at(-1);
   assert.deepEqual(Object.keys(chartState.seriesMap), ['bitcoin_5_close']);

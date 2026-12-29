@@ -353,6 +353,16 @@ class ForecastBoxesTest(unittest.TestCase):
                                     bear_chain(bear_chain_day=low_day, bear_chain_val=60, bottom_day=170, max_bear_chain=limit)):
                         assert [r[6] for r in path] == list(range(min(low_day, 100), 171))
 
+    def test_a_two_day_forecast_still_ends_at_the_bottom(self):
+        # There is no day left to fall after the high, so the last day is the bottom itself.
+        for joint in (99, 100):
+            with self.subTest(joint=joint):
+                _, path = build_bear_chain(1, LAST, 5, 4, 101, 40, joint, 60, {}, 365, {}, "ALT", box_start_x=100)
+                assert [r[6] for r in path] == list(range(joint, 102))
+                assert points(path)[joint] == 60
+                assert points(path)[101] == 40
+        assert points(bear_chain(bottom_day=101)[1])[101] == 20
+
 
 if __name__ == "__main__":
     unittest.main()

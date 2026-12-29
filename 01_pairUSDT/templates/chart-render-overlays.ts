@@ -115,6 +115,25 @@ function formatBoxLabel(
   );
 }
 
+/** Puts a label beside its mark, on the left when the right side has no room. */
+function placeBeside(label: HTMLElement, x: number, gap: number, overlayWidth: number): void {
+  const width = label.offsetWidth || 70;
+  label.style.left = (x + gap + width > overlayWidth ? x - gap - width : x + gap) + 'px';
+}
+
+/** Keeps the tooltip next to the pointer and inside the chart. */
+function placeTooltip(tooltip: HTMLElement, chartEl: HTMLElement, e: MouseEvent): void {
+  const rect = chartEl.getBoundingClientRect();
+  let left = e.clientX - rect.left + 16;
+  let top = e.clientY - rect.top - 20;
+  if (left + 280 > rect.width) left = e.clientX - rect.left - 290;
+  const tooltipHeight = Math.min(tooltip.offsetHeight || 410, Math.max(rect.height - 8, 120));
+  if (top + tooltipHeight > rect.height) top = rect.height - tooltipHeight - 4;
+  if (top < 4) top = 4;
+  tooltip.style.left = left + 'px';
+  tooltip.style.top = top + 'px';
+}
+
 /** [Why] 확대 시 timeToCoordinate가 화면 밖 시간에 null 반환 → 가장자리로 클램프해 주석 유지 */
 function clampCoordToVisible(timeScale: any, day: number, overlayWidth: number): number {
   if (overlayWidth <= 0) return 0;
@@ -258,7 +277,7 @@ function renderBoxMarks(
       return null;
     }
     const explicitDay = field === 'high' ? box.hiDay : box.loDay;
-    if (Number.isFinite(Number(explicitDay))) {
+    if (explicitDay != null && Number.isFinite(Number(explicitDay))) {
       return Number(explicitDay);
     }
     let bestDay: number | null = null;
@@ -315,6 +334,7 @@ function renderBoxMarks(
     placed.push(getLabelRectInOverlay(el));
   }
 
+  const guideLabelLefts: number[] = [];
   function addForecastGuide(day: number | null | undefined, label: string, kind: 'now' | 'forecast'): void {
     // overlay는 renderBoxMarks 외부 스코프에서 null 체크됐으나,
     // 중첩 함수 내에서는 TS 타입 내로잉이 전파되지 않으므로 명시적으로 확인
@@ -337,8 +357,12 @@ function renderBoxMarks(
     const guideLabel = document.createElement('div');
     guideLabel.className = `forecast-guide-label ${kind}`;
     guideLabel.textContent = label;
-    guideLabel.style.left = Math.max(44, Math.min(overlayWidth - 44, x)) + 'px';
-    guideLabel.style.top = '8px';
+    const labelLeft = Math.max(44, Math.min(overlayWidth - 44, x));
+    guideLabel.style.left = labelLeft + 'px';
+    // Two guides close together: the second name goes one line lower.
+    const crowded = guideLabelLefts.some((other) => Math.abs(other - labelLeft) <= 80);
+    guideLabel.style.top = crowded ? '28px' : '8px';
+    guideLabelLefts.push(labelLeft);
     overlay.appendChild(guideLabel);
     chartState.boxMarkEls.push(guideLabel);
   }
@@ -481,18 +505,21 @@ function renderBoxMarks(
         : null;
       const pxPerDay = estimatePixelsPerDay(timeScale, cycleData);
 
-      let xHi = timeScale.timeToCoordinate(dayToTime(hiDay));
-      if (xHi === null && isPrediction && lastRealX !== null) {
-        xHi = lastRealX + (hiDay - lastReal.x) * pxPerDay;
-      }
+      // Days after the last price have no coordinate, so a forecast is measured from that price.
+      const dayToX = (day: number): number | null => {
+        const x = timeScale.timeToCoordinate(dayToTime(day));
+        return x === null && isPrediction && lastRealX !== null ? lastRealX + (day - lastReal.x) * pxPerDay : x;
+      };
+      const boxLeft = dayToX(z.startX);
+      const boxRight = dayToX(z.endX);
+      if ((boxRight !== null && boxRight < 0) || (boxLeft !== null && boxLeft > overlayWidth)) return; // Outside the view.
+
+      let xHi = dayToX(hiDay);
       if (xHi === null) {
         xHi = clampCoordToVisible(timeScale, hiDay, chartEl?.clientWidth ?? 0);
       }
 
-      let xLo = timeScale.timeToCoordinate(dayToTime(loDay));
-      if (xLo === null && isPrediction && lastRealX !== null) {
-        xLo = lastRealX + (loDay - lastReal.x) * pxPerDay;
-      }
+      let xLo = dayToX(loDay);
       if (xLo === null) {
         xLo = clampCoordToVisible(timeScale, loDay, chartEl?.clientWidth ?? 0);
       }
@@ -843,32 +870,14 @@ function renderBoxMarks(
             loDayDisp +
             (loDateDisp ? ' (' + escapeHtml(loDateDisp) + ')' : '') +
             '</span></div>';
-          const rect = chartEl.getBoundingClientRect();
           tooltip.style.display = 'block';
-          let left = e.clientX - rect.left + 16;
-          let top = e.clientY - rect.top - 20;
-          if (left + 280 > rect.width) left = e.clientX - rect.left - 290;
-          if (top < 0) top = 4;
-          const tooltipHeight = Math.min(tooltip.offsetHeight || 410, Math.max(rect.height - 8, 120));
-          if (top + tooltipHeight > rect.height) top = rect.height - tooltipHeight - 4;
-          if (top < 4) top = 4;
-          tooltip.style.left = left + 'px';
-          tooltip.style.top = top + 'px';
+          placeTooltip(tooltip, chartEl, e);
         });
         dot.addEventListener('mousemove', (e) => {
           if (!tooltip || !chartEl) {
             return;
           }
-          const rect = chartEl.getBoundingClientRect();
-          let left = e.clientX - rect.left + 16;
-          let top = e.clientY - rect.top - 20;
-          if (left + 280 > rect.width) left = e.clientX - rect.left - 290;
-          if (top < 0) top = 4;
-          const tooltipHeight = Math.min(tooltip.offsetHeight || 410, Math.max(rect.height - 8, 120));
-          if (top + tooltipHeight > rect.height) top = rect.height - tooltipHeight - 4;
-          if (top < 4) top = 4;
-          tooltip.style.left = left + 'px';
-          tooltip.style.top = top + 'px';
+          placeTooltip(tooltip, chartEl, e);
         });
         dot.addEventListener('mouseleave', () => {
           if (!tooltip) {
@@ -887,67 +896,57 @@ function renderBoxMarks(
   if (lowD.low == null || !Number.isFinite(lowD.low)) return;
   const yCL = series.priceToCoordinate(lowD.low);
   if (xCL === null || yCL === null) return;
+  const lowInView = xCL >= 0 && xCL <= overlayWidth;
 
-  const diamond = document.createElement('div');
-  diamond.className = 'cycle-low-mark';
-  diamond.style.left = xCL + 'px';
-  diamond.style.top = yCL + 'px';
-  overlay.appendChild(diamond);
-  chartState.boxMarkEls.push(diamond);
+  if (lowInView) {
+    const diamond = document.createElement('div');
+    diamond.className = 'cycle-low-mark';
+    diamond.style.left = xCL + 'px';
+    diamond.style.top = yCL + 'px';
+    overlay.appendChild(diamond);
+    chartState.boxMarkEls.push(diamond);
 
-  const clLabel = document.createElement('div');
-  clLabel.className = 'cycle-low-label';
-  clLabel.textContent = `▼ LOW ${lowD.low.toFixed(1)}%`;
-  clLabel.style.left = xCL + 12 + 'px';
-  clLabel.style.top = yCL - 8 + 'px';
-  overlay.appendChild(clLabel);
-  chartState.boxMarkEls.push(clLabel);
+    const clLabel = document.createElement('div');
+    clLabel.className = 'cycle-low-label';
+    clLabel.textContent = `▼ LOW ${lowD.low.toFixed(1)}%`;
+    clLabel.style.top = yCL - 8 + 'px';
+    overlay.appendChild(clLabel);
+    placeBeside(clLabel, xCL, 12, overlayWidth);
+    chartState.boxMarkEls.push(clLabel);
 
-  diamond.style.pointerEvents = 'all';
-  diamond.addEventListener('mouseenter', (e) => {
-    if (!tooltip || !chartEl) {
-      return;
-    }
-    tooltip.innerHTML = `
-      <div class="bt-title" style="color:#00d4ff">★ CYCLE LOW</div>
-      <div class="bt-row"><span class="bt-key">저점</span><span class="bt-val" style="color:#00d4ff">${lowD.low.toFixed(
-        2,
-      )}%</span></div>
-      <div class="bt-row"><span class="bt-key">날짜</span><span class="bt-val">${
-        escapeHtml(lowD.date)
-      }</span></div>
-      <div class="bt-row"><span class="bt-key">Day</span><span class="bt-val">${
-        lowD.x
-      }</span></div>
-    `;
-    const rect = chartEl.getBoundingClientRect();
-    tooltip.style.display = 'block';
-    let left = e.clientX - rect.left + 16;
-    let top = e.clientY - rect.top - 20;
-    if (left + 280 > rect.width) left = e.clientX - rect.left - 290;
-    if (top < 0) top = 4;
-    if (top + 400 > rect.height) top = rect.height - 410;
-    tooltip.style.left = left + 'px';
-    tooltip.style.top = top + 'px';
-  });
-  diamond.addEventListener('mousemove', (e) => {
-    if (!tooltip || !chartEl) {
-      return;
-    }
-    const rect = chartEl.getBoundingClientRect();
-    let left = e.clientX - rect.left + 16;
-    let top = e.clientY - rect.top - 20;
-    if (left + 280 > rect.width) left = e.clientX - rect.left - 290;
-    if (top < 0) top = 4;
-    tooltip.style.left = left + 'px';
-    tooltip.style.top = top + 'px';
-  });
-  diamond.addEventListener('mouseleave', () => {
-    if (!tooltip) {
-      return;
-    }
-    tooltip.style.display = 'none';
-  });
+    diamond.style.pointerEvents = 'all';
+    diamond.addEventListener('mouseenter', (e) => {
+      if (!tooltip || !chartEl) {
+        return;
+      }
+      tooltip.innerHTML = `
+        <div class="bt-title" style="color:#00d4ff">★ CYCLE LOW</div>
+        <div class="bt-row"><span class="bt-key">저점</span><span class="bt-val" style="color:#00d4ff">${lowD.low.toFixed(
+          2,
+        )}%</span></div>
+        <div class="bt-row"><span class="bt-key">날짜</span><span class="bt-val">${
+          escapeHtml(lowD.date)
+        }</span></div>
+        <div class="bt-row"><span class="bt-key">Day</span><span class="bt-val">${
+          lowD.x
+        }</span></div>
+      `;
+      tooltip.style.display = 'block';
+      placeTooltip(tooltip, chartEl, e);
+    });
+    diamond.addEventListener('mousemove', (e) => {
+      if (!tooltip || !chartEl) {
+        return;
+      }
+      placeTooltip(tooltip, chartEl, e);
+    });
+    diamond.addEventListener('mouseleave', () => {
+      if (!tooltip) {
+        return;
+      }
+      tooltip.style.display = 'none';
+    });
+  }
 
   // peak/bottom prediction markers
   if (chartState.showPrediction && cycleRef && cycleRef.peak_predictions && cycleRef.peak_predictions.length > 0) {
@@ -982,7 +981,6 @@ function renderBoxMarks(
       chartState.boxMarkEls.push(mk);
       const lbl = document.createElement('div');
       lbl.style.position = 'absolute';
-      lbl.style.left = x + 10 + 'px';
       lbl.style.top = y + 'px';
       lbl.style.transform = 'translateY(-50%)';
       lbl.style.fontSize = '10px';
@@ -1000,6 +998,7 @@ function renderBoxMarks(
         lbl.textContent = isPeak ? `Peak ${dispVal}` : `Bottom ${dispVal}`;
       }
       overlay.appendChild(lbl);
+      placeBeside(lbl, x, 10, overlayWidth);
       chartState.boxMarkEls.push(lbl);
     });
   }
@@ -1019,9 +1018,9 @@ function renderBoxMarks(
           endMark.className = 'pred-path-end';
           endMark.textContent = 'BULL 예측';
           endMark.style.color = 'rgba(255,217,102,0.95)';
-          endMark.style.left = xU + 4 + 'px';
           endMark.style.top = yU + 'px';
           overlay.appendChild(endMark);
+          placeBeside(endMark, xU, 4, overlayWidth);
           chartState.boxMarkEls.push(endMark);
         }
       }
@@ -1037,9 +1036,9 @@ function renderBoxMarks(
           endMark.className = 'pred-path-end';
           endMark.textContent = 'BEAR 예측';
           endMark.style.color = 'rgba(255,107,107,0.95)';
-          endMark.style.left = xEnd + 4 + 'px';
           endMark.style.top = yEnd + 'px';
           overlay.appendChild(endMark);
+          placeBeside(endMark, xEnd, 4, overlayWidth);
           chartState.boxMarkEls.push(endMark);
         }
       }

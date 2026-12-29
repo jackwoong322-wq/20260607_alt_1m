@@ -229,6 +229,10 @@ def build_bear_box_day_points(
         path_rows.append((coin_id, str(last["symbol"]), max_cyc, "bear", b_start, b_end, d, v))
         last_v = v
 
+    # 고점이 마지막 날이면(이틀짜리 박스) 하락 구간이 없으므로 마지막 날을 예측 최저점으로 둔다.
+    if is_last_box and b_hi_day >= seg3_end_day:
+        path_rows[-1] = (*path_rows[-1][:-1], end_lo)
+
     return path_rows
 
 

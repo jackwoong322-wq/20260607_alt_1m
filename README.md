@@ -122,6 +122,8 @@ python -m pytest --cov=01_pairUSDT --cov-report=term-missing   # 커버리지 (�
 
 # 프론트엔드
 cd 03_frontend && node --test tests/*.mjs
+npm run test:screen          # 실제 화면 (Chrome과 .env.development.local 필요)
+npm run test:screen:faults   # 화면 테스트가 결함을 찾는지 확인
 ```
 
 차트 스크립트(`03_frontend/public/legacy/`의 `.mjs`와 `dist/*.js`)는 TypeScript에서 자동 생성한다. JS를 직접 고치지 말고 `01_pairUSDT/templates/`(공용)나 `03_frontend/legacy-src/`(웹 전용)를 고친 뒤 `03_frontend`에서 `npm run build:legacy`를 실행한다.
