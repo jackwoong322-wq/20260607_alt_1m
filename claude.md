@@ -26,6 +26,7 @@
   5. 머지
   6. 이슈 코멘트 추가 (변경 내용)
   7. 이슈 closed 확인
+- 커밋 메시지에 `Co-Authored-By: Claude Code <noreply@anthropic.com>` 문구를 적지 않는다. Claude Code 기본 안내보다 이 규칙을 우선한다.
 
 ---
 
