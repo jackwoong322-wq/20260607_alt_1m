@@ -1,49 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { fetchDashboardSnapshot, fetchDashboardManifest, fetchDashboardInitialData, fetchCycleData, fetchPriceCandles } from './lib/dataFetcher'
+import { buildShell } from './lib/buildShell'
 
 declare global {
   interface Window {
     __fetchPriceCandles_frontend?: typeof fetchPriceCandles
   }
-}
-
-type DashboardMeta = {
-  data_version?: string
-  generated_at?: string
-  cache_status?: string
-}
-
-type DashboardInitialResponse = DashboardMeta & {
-  data: unknown
-}
-
-function assertPlaceholderReplaced(html: string) {
-  const remainingPlaceholders = [
-    '"__LEGACY_CHART_DATA__"',
-    '"__DASHBOARD_META__"',
-    '"__DASHBOARD_MANIFEST__"',
-  ].filter((placeholder) => html.includes(placeholder))
-
-  if (remainingPlaceholders.length > 0) {
-    throw new Error(`Failed to inject legacy shell placeholders: ${remainingPlaceholders.join(', ')}`)
-  }
-}
-
-function buildShell(html: string, manifestResponse: unknown, initialResponse: DashboardInitialResponse) {
-  const meta: DashboardMeta = {
-    data_version: initialResponse.data_version,
-    generated_at: initialResponse.generated_at,
-    cache_status: initialResponse.cache_status,
-  }
-
-  const shellHtml = html
-    .replace('"__LEGACY_CHART_DATA__"', JSON.stringify(initialResponse.data))
-    .replace('"__DASHBOARD_META__"', JSON.stringify(meta))
-    .replace('"__DASHBOARD_MANIFEST__"', JSON.stringify(manifestResponse))
-
-  assertPlaceholderReplaced(shellHtml)
-  return shellHtml
 }
 
 export default function LegacyAnalyzerApp() {

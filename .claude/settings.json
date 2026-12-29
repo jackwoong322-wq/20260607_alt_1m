@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const root = require('node:child_process').execFileSync('git', ['rev-parse', '--show-toplevel'], {encoding: 'utf8'}).trim(); require(require('node:path').join(root, '.codex/hooks/qa-gate.cjs')).stop()\"",
+            "timeout": 650,
+            "statusMessage": "7단계 리뷰 기록과 변경 영역별 테스트·빌드 검증 중..."
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.codex/hooks/require-dated-doc.cjs\"",
+            "timeout": 10,
+            "statusMessage": "문서 일자 규칙 점검 중..."
+          }
+        ]
+      }
+    ]
+  }
+}

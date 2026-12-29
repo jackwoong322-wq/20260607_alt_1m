@@ -1,16 +1,17 @@
+// Web version of 01_pairUSDT/templates/chart-lazy-load.ts, with coins loaded from Binance.
+// The 033 HTML chart uses the shared version, so apply shared changes to both files.
 import { loadCatalog, mergeCatalog, loadBinanceCycle } from '../binance-menu.mjs';
-
 let catalog;
 let sourceManifest;
-let menuManifest;
+let menuManifest = null;
 export async function initializeCatalog() {
     try {
         catalog = await loadCatalog();
-    } catch (error) {
+    }
+    catch (error) {
         console.warn('Binance catalog unavailable', error);
     }
 }
-
 function getLoadState() {
     const win = window;
     if (!win.__DASHBOARD_LOAD_STATE__) {
@@ -27,7 +28,8 @@ export function cycleKey(coinId, cycleNumber) {
 }
 export function getDashboardManifest() {
     const manifest = window.__DASHBOARD_MANIFEST__ || null;
-    if (!catalog) return manifest;
+    if (!catalog)
+        return manifest;
     if (sourceManifest !== manifest) {
         sourceManifest = manifest;
         menuManifest = mergeCatalog(manifest, catalog);
@@ -107,24 +109,23 @@ export function getCycleStatus(coinId, cycleNumber) {
     return 'unloaded';
 }
 function mergeCycle(coinId, cycle) {
-    if (!ALL_DATA[coinId]) {
+    let coinData = ALL_DATA[coinId];
+    if (!coinData) {
         const manifestCoin = findManifestCoin(coinId);
-        ALL_DATA[coinId] = {
+        coinData = ALL_DATA[coinId] = {
             symbol: manifestCoin?.symbol || coinId,
             name: manifestCoin?.name || coinId,
             rank: manifestCoin?.rank,
             cycles: [],
         };
     }
-    if (!Array.isArray(ALL_DATA[coinId].cycles)) {
-        ALL_DATA[coinId].cycles = [];
-    }
+    const cycles = Array.isArray(coinData.cycles) ? coinData.cycles : (coinData.cycles = []);
     const cycleNumber = Number(cycle.cycle_number);
-    const idx = ALL_DATA[coinId].cycles.findIndex((item) => Number(item.cycle_number) === cycleNumber);
+    const idx = cycles.findIndex((item) => Number(item.cycle_number) === cycleNumber);
     if (idx >= 0)
-        ALL_DATA[coinId].cycles[idx] = cycle;
+        cycles[idx] = cycle;
     else
-        ALL_DATA[coinId].cycles.push(cycle);
+        cycles.push(cycle);
 }
 function refreshDashboardView() {
     const win = window;
@@ -161,7 +162,8 @@ export async function ensureCycleLoaded(coinId, cycleNumber, refreshView = true)
             if (!fetchFn) {
                 try {
                     fetchFn = window.parent?.__fetchCycleData_frontend;
-                } catch (_) {
+                }
+                catch (_) {
                     // cross-origin frame access guard
                 }
             }

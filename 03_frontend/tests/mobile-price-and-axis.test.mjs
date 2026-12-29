@@ -124,12 +124,15 @@ function priceView(loadCandles, coinIds = ['bitcoin', 'ethereum']) {
   phone.matches = true;
   const requests = [];
   const drawn = [];
+  const formats = [];
+  let chartCount = 0;
+  const styles = [];
   const errors = [];
   let cycleCoin = 'ethereum';
   const document = {
     defaultView: {
       matchMedia: () => phone,
-      getComputedStyle: () => ({ getPropertyValue: () => '#123456' }),
+      getComputedStyle: () => ({ getPropertyValue: (name) => ` ${name} ` }),
       console: { warn: (...message) => errors.push(message) },
     },
     body: { classList: { toggle() {} } },
@@ -145,14 +148,15 @@ function priceView(loadCandles, coinIds = ['bitcoin', 'ethereum']) {
     },
     charts: {
       createChart() {
+        chartCount++;
         return {
-          addCandlestickSeries: () => ({ setData: (points) => drawn.push(points), applyOptions() {} }),
+          addCandlestickSeries: (options) => (styles.push(options), { setData: (points) => drawn.push(points), applyOptions: (options) => formats.push(options.priceFormat) }),
           timeScale: () => ({ fitContent() {} }),
         };
       },
     },
   });
-  return { elements, phone, requests, drawn, errors, setCycleCoin: (coin) => { cycleCoin = coin; } };
+  return { elements, phone, requests, drawn, formats, styles, errors, chartCount: () => chartCount, setCycleCoin: (coin) => { cycleCoin = coin; } };
 }
 
 const nextTask = () => new Promise(setImmediate);
@@ -231,6 +235,36 @@ test('a failed price request can be retried', async () => {
   assert.equal(state.elements.retryPriceChart.hidden, true);
 });
 
+test('later prices reuse the same chart and take their precision from the latest candle', async () => {
+  const cheap = { ...valid, date: '2026-01-01', open: 0.02, high: 0.02, low: 0.02, close: 0.02 };
+  const state = priceView(async () => [{ ...valid, date: '2025-12-31' }, cheap]);
+  click(state.elements.priceViewTab);
+  await nextTask();
+  click(state.elements.retryPriceChart);
+  await nextTask();
+  assert.equal(state.drawn.filter((points) => points.length).length, 2);
+  assert.equal(state.chartCount(), 1);
+  assert.equal(state.formats.at(-1).precision, 4);
+});
+
+test('rising days use the bull colour and falling days the bear colour', async () => {
+  const state = priceView(async () => [valid]);
+  click(state.elements.priceViewTab);
+  await nextTask();
+  assert.deepEqual(state.styles, [{ upColor: '--color-bull', downColor: '--color-bear', wickUpColor: '--color-bull', wickDownColor: '--color-bear', borderVisible: false }]);
+});
+
+test('old candles disappear while another coin loads', async () => {
+  let answer = Promise.resolve([valid]);
+  const state = priceView(() => answer);
+  click(state.elements.priceViewTab);
+  await nextTask();
+  answer = new Promise(() => {});
+  click(state.elements.retryPriceChart);
+  assert.deepEqual(state.drawn.at(-1), []);
+  assert.equal(state.elements.priceChartStatus.textContent, 'Loading prices…');
+});
+
 test('empty prices get a dedicated state instead of drawing a chart', async () => {
   const state = priceView(async () => []);
   click(state.elements.priceViewTab);
@@ -244,6 +278,38 @@ test('a missing coin list prevents a network request', () => {
   click(state.elements.priceViewTab);
   assert.equal(state.requests.length, 0);
   assert.equal(state.elements.priceChartStatus.textContent, 'No coins available.');
+});
+
+test('arrow keys switch to the other tab and other keys do nothing', () => {
+  const state = priceView(async () => [valid]);
+  const { cycleViewTab, priceViewTab, priceChartPanel } = state.elements;
+  const press = (key, target) => {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { key });
+    Object.defineProperty(event, 'target', { value: target });
+    cycleViewTab.parentElement.dispatchEvent(event);
+    return [event.defaultPrevented, !priceChartPanel.hidden];
+  };
+  assert.deepEqual(press('Tab', cycleViewTab), [false, false]);
+  assert.deepEqual(press('ArrowRight', cycleViewTab), [true, true]);
+  assert.deepEqual(press('ArrowLeft', priceViewTab), [true, false]);
+});
+
+test('resizing within the phone layout keeps the Price view open', () => {
+  const state = priceView(async () => [valid]);
+  click(state.elements.priceViewTab);
+  state.phone.dispatchEvent(new Event('change'));
+  assert.equal(state.elements.priceChartPanel.hidden, false);
+});
+
+test('a Cycle coin missing from the Price list keeps the previous Price coin', () => {
+  const state = priceView(async () => [valid]);
+  state.setCycleCoin('unlisted');
+  click(state.elements.priceViewTab);
+  assert.equal(state.requests[0].coin, 'bitcoin');
+});
+
+test('the price precision changes exactly at one dollar and one cent', () => {
+  assert.deepEqual([1, 0.99, 0.01, 0.0099].map((price) => priceFormat(price).precision), [2, 4, 4, 8]);
 });
 
 test('desktop sizing aborts the price request and restores the cycle chart', () => {

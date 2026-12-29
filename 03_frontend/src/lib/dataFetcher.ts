@@ -44,7 +44,7 @@ function makeSubBox(points: any[], parentBox: any, subIndex: number, isCompleted
     return {
         layer: SUB_BOX_LAYER,
         scope: SUB_BOX_SCOPE,
-        parentBoxIndex: Number(parentBox.box_index || parentBox.boxIndex),
+        parentBoxIndex: Number(parentBox.box_index ?? parentBox.boxIndex),
         parentPhase: parentBox.phase,
         parentResult: parentBox.result,
         subBoxIndex: subIndex,
@@ -163,7 +163,7 @@ function generateSubBoxCandidate(subBoxes: any[], parentBox: any, data: any[], w
     return {
         layer: SUB_BOX_LAYER,
         scope: SUB_BOX_SCOPE,
-        parentBoxIndex: Number(parentBox.box_index || parentBox.boxIndex),
+        parentBoxIndex: Number(parentBox.box_index ?? parentBox.boxIndex),
         parentPhase: parentBox.phase,
         parentResult: parentBox.result,
         subBoxIndex: candidateIndex,
@@ -196,10 +196,10 @@ function buildSubBoxPayload(cycleData: any[], cycleZones: any[]) {
     realZones.forEach(zone => {
         const rawEndX = Number(zone.endX || zone.end_x || latestDay);
         const parent = {
-            box_index: Number(zone.boxIndex || zone.box_index),
+            box_index: Number(zone.boxIndex ?? zone.box_index),
             phase: zone.phase,
             result: zone.result,
-            start_x: Number(zone.startX || zone.start_x),
+            start_x: Number(zone.startX ?? zone.start_x),
             end_x: rawEndX > 0 ? Math.min(rawEndX, latestDay) : latestDay
         };
         
@@ -426,7 +426,7 @@ async function loadInitialData() {
         
         if (coin.coin_id === defaultCoinId && defaultCycleNumber) {
             // Fetch this specific cycle
-            const cyclePayload = await loadCycle(defaultCoinId, defaultCycleNumber);
+            const cyclePayload = await loadCycle(coin.coin_id, defaultCycleNumber);
             initialData[coin.coin_id].cycles = [cyclePayload.cycle];
         }
     }

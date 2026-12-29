@@ -81,9 +81,10 @@ function resolveCycleColor(state, coinIdx, cycleNum) {
 }
 /** 순수 함수: 범례 아이템 문자열 (파생 데이터) */
 function buildLegendLabel(state, coinData, cycle) {
+    const name = cycle.cycle_name ?? `Cycle ${cycle.cycle_number}`;
     return state.selectedCoins.length > 1
-        ? `${coinData.symbol} · ${cycle.cycle_name}`
-        : cycle.cycle_name;
+        ? `${coinData.symbol} · ${name}`
+        : name;
 }
 /** 코인·사이클 단위 렌더링 (SRP: 한 사이클만 그리기) */
 function drawCycleForCoin(state, coinId, coinData, coinIdx, cycle, legendItems) {
@@ -91,7 +92,7 @@ function drawCycleForCoin(state, coinId, coinData, coinIdx, cycle, legendItems) 
     if (!state.activeCycles.has(cycleNum))
         return;
     const color = resolveCycleColor(state, coinIdx, cycleNum);
-    const isCurr = cycle.cycle_name.toLowerCase().includes('current');
+    const isCurr = (cycle.cycle_name ?? '').toLowerCase().includes('current');
     // Bear 예측 시 저점일(startX)을 LOW로 표시. 없으면 기존 cycle 최저점 사용
     const bearStartIdx = state.showPrediction
         ? findBearStartLowIdx(cycle.data, cycle.box_zones)

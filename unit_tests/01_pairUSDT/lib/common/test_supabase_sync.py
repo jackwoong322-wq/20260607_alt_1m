@@ -205,7 +205,7 @@ class ReplaceRowsTest(SyncTestBase):
         self.make({"car": [{"id": 1, **_row("btc", 1, None)}, {"id": 2, **_row("btc", 1, 0)}]})
         with self.assertLogs(ss.log, level="WARNING") as cm:
             stats = ss.replace_rows_by_key(URL, KEY, "car", [_row("btc", 1, 0, hi=4.0)], KEYS)
-        self.assertIn("비어 있는 기존 행 1개", cm.output[0])
+        self.assertIn("비어 있는 기존 행 1개", "\n".join(cm.output))
         self.assertEqual(stats, {"updated": 1, "inserted": 0, "deleted": 1})
         self.assertEqual([(r["id"], r["hi"]) for r in self.rows("car")], [(2, 4.0)])
 

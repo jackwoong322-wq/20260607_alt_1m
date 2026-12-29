@@ -68,7 +68,7 @@ def run_bear_chain(
         return [], []
 
     N = min(max_bear_chain, max(1, total_days // MIN_BEAR_DURATION))
-    if today_day is not None and today_day > box_start and today_day < bottom_day:
+    if today_day is not None and today_day > box_start and today_day <= bottom_day:
         future_capacity = max(0, (bottom_day - today_day) // MIN_BEAR_DURATION)
         N = min(N, 1 + future_capacity)
     dur_per_box = total_days // N

@@ -1,6 +1,7 @@
 // UI interactions: coin list, buttons, search, toggles
 import { chartState } from './chart-logic.js';
 import { CYCLE_COLORS } from './chart-logic.js';
+import { escapeHtml } from './chart-series-helpers.js';
 import { drawChart } from './chart-draw.js';
 import {
   ensureSelectionLoaded,
@@ -71,9 +72,9 @@ export function buildCoinList(filter: string = ''): void {
           <polyline points="1,4 3,6 7,2" fill="none" stroke="#080c14" stroke-width="1.5"/>
         </svg>
       </div>
-      <span class="coin-rank">#${d.rank || '?'}</span>
-      <span class="coin-symbol">${d.symbol}</span>
-      <span class="coin-name">${d.name}</span>
+      <span class="coin-rank">#${escapeHtml(d.rank || '?')}</span>
+      <span class="coin-symbol">${escapeHtml(d.symbol)}</span>
+      <span class="coin-name">${escapeHtml(d.name)}</span>
     `;
     div.onclick = () => {
       void toggleCoin(id);
@@ -83,6 +84,7 @@ export function buildCoinList(filter: string = ''): void {
 }
 
 async function loadActiveCyclesForSelection(): Promise<void> {
+  buildCycleToggles(); // Picks a cycle these coins have, so it must run before loading.
   const loading = ensureSelectionLoaded([...chartState.selectedCoins], [...chartState.activeCycles]);
 
   buildCycleToggles();
@@ -328,7 +330,8 @@ export function initDefaults() {
   ) {
     chartState.selectedCoins = [manifest.default_coin_id];
   }
-  if (Number.isFinite(Number(manifest.default_cycle_number))) {
+  // Number(null) is 0, so a missing default must be ruled out first.
+  if (manifest.default_cycle_number != null && Number.isFinite(Number(manifest.default_cycle_number))) {
     chartState.activeCycles = new Set([Number(manifest.default_cycle_number)]);
   } else {
   // 기본 코인: BTC 자동 선택 (이미 selectedCoins 에 세팅되어 있음)

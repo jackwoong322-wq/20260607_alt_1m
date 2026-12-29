@@ -13,6 +13,11 @@ env:
   BINANCE_API_KEY: ${{ secrets.BINANCE_API_KEY }}
   BINANCE_SECRET_KEY: ${{ secrets.BINANCE_SECRET_KEY }}
 
+# 두 파이프라인이 같은 테이블을 쓰므로 한 번에 하나씩 실행한다. 저장 중인 작업은 중단하지 않는다.
+concurrency:
+  group: supabase-pipeline
+  cancel-in-progress: false
+
 jobs:
   predict:
     name: "032 학습 및 예측"

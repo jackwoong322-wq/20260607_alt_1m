@@ -1,4 +1,6 @@
 // UI interactions: coin list, buttons, search, toggles
+// Web version of 01_pairUSDT/templates/chart-ui.ts, with Binance numbers and favorites.
+// The 033 HTML chart uses the shared version, so apply shared changes to both files.
 import { chartState } from './chart-logic.js';
 import { CYCLE_COLORS } from './chart-logic.js';
 import { drawChart } from './chart-draw.js';
@@ -49,8 +51,7 @@ export function buildCoinList(filter = '') {
     document.getElementById('allCoinsView')?.setAttribute('aria-pressed', String(!favoritesOnly));
     document.getElementById('favoriteCoinsView')?.setAttribute('aria-pressed', String(favoritesOnly));
     // Selected coins stay listed so they can always be removed from the chart.
-    const coins = getManifestCoins().filter((d) => (!favoritesOnly || isFavorite(d) || chartState.selectedCoins.includes(d.coin_id)) && (
-        (d.symbol || '').toLowerCase().includes(query) ||
+    const coins = getManifestCoins().filter((d) => (!favoritesOnly || isFavorite(d) || chartState.selectedCoins.includes(d.coin_id)) && ((d.symbol || '').toLowerCase().includes(query) ||
         (d.name || '').toLowerCase().includes(query) ||
         (number && d.binanceNumber?.startsWith(number))));
     selectedFirst(coins).forEach((d) => {
@@ -82,9 +83,10 @@ export function buildCoinList(filter = '') {
             const row = [...el.children].find((item) => item.dataset.id === id);
             (row?.querySelector('.coin-star') ?? document.getElementById('favoriteCoinsView'))?.focus({ preventScroll: true });
         };
+        // Names come from outside sources, so insert them as text only.
         div.querySelector('.coin-rank').textContent = d.binanceNumber ?? '#' + (d.rank || '?');
-        div.querySelector('.coin-symbol').textContent = d.symbol;
-        div.querySelector('.coin-name').textContent = d.binanceOrigin ? 'USDT' : d.name;
+        div.querySelector('.coin-symbol').textContent = d.symbol ?? '';
+        div.querySelector('.coin-name').textContent = d.binanceOrigin ? 'USDT' : d.name ?? '';
         div.onclick = () => {
             void toggleCoin(id);
         };
@@ -101,6 +103,7 @@ export function buildCoinList(filter = '') {
     }
 }
 async function loadActiveCyclesForSelection() {
+    buildCycleToggles(); // Picks a cycle these coins have, so it must run before loading.
     const loading = ensureSelectionLoaded([...chartState.selectedCoins], [...chartState.activeCycles]);
     buildCycleToggles();
     await loading;
@@ -210,36 +213,34 @@ export function buildCycleToggles() {
     });
 }
 window.buildCycleToggles = buildCycleToggles;
-
 export function toggleShowDropdown() {
     const menu = document.getElementById('showDropdownMenu');
     if (menu) {
         menu.classList.toggle('show');
     }
 }
-
 function syncCheckboxStates() {
     const chkRange = document.getElementById('chkRange');
-    if (chkRange) chkRange.checked = Boolean(chartState.showHighLow);
-
+    if (chkRange)
+        chkRange.checked = Boolean(chartState.showHighLow);
     const chkBox = document.getElementById('chkBox');
-    if (chkBox) chkBox.checked = Boolean(chartState.showBoxZone);
-
+    if (chkBox)
+        chkBox.checked = Boolean(chartState.showBoxZone);
     const chkBearBull = document.getElementById('chkBearBull');
-    if (chkBearBull) chkBearBull.checked = Boolean(chartState.showPrediction);
-
+    if (chkBearBull)
+        chkBearBull.checked = Boolean(chartState.showPrediction);
     const chkExtended = document.getElementById('chkExtendedForecast');
     if (chkExtended) {
         chkExtended.checked = Boolean(chartState.showExtendedForecast);
         chkExtended.disabled = !chartState.showPrediction;
     }
-
     const chkSubBox = document.getElementById('chkSubBox');
-    if (chkSubBox) chkSubBox.checked = Boolean(chartState.showSubBox);
-
+    if (chkSubBox)
+        chkSubBox.checked = Boolean(chartState.showSubBox);
     const chkBB = document.getElementById('chkBB');
-    if (chkBB) chkBB.checked = Boolean(chartState.showBB);
-
+    if (chkBB)
+        chkBB.checked = Boolean(chartState.showBB);
+    // 하위 호환: 기존 버튼 스타일도 있으면 동기화
     const rangeBtn = document.getElementById('toggleRange');
     if (rangeBtn) {
         rangeBtn.style.cssText = chartState.showHighLow
@@ -272,7 +273,6 @@ function syncCheckboxStates() {
     }
     updateExtendedForecastButton();
 }
-
 function toggleHighLow() {
     const chk = document.getElementById('chkRange');
     chartState.showHighLow = chk ? chk.checked : !chartState.showHighLow;
@@ -333,7 +333,8 @@ export function initDefaults() {
         getManifestCoins().some((coin) => coin.coin_id === manifest.default_coin_id)) {
         chartState.selectedCoins = [manifest.default_coin_id];
     }
-    if (Number.isFinite(Number(manifest.default_cycle_number))) {
+    // Number(null) is 0, so a missing default must be ruled out first.
+    if (manifest.default_cycle_number != null && Number.isFinite(Number(manifest.default_cycle_number))) {
         chartState.activeCycles = new Set([Number(manifest.default_cycle_number)]);
     }
     else {
@@ -348,9 +349,9 @@ export function initDefaults() {
             chartState.activeCycles = new Set([maxCycle]);
         }
     }
+    // Checkbox 및 버튼 UI 상태 동기화
     syncCheckboxStates();
 }
-
 // ── Wire DOM events & expose toggles for onclick ───────
 const searchInput = document.getElementById('searchInput');
 if (searchInput) {
@@ -360,7 +361,6 @@ if (searchInput) {
         document.getElementById('coinList').scrollTop = 0;
     });
 }
-
 for (const [id, favoritesOnly] of [['allCoinsView', false], ['favoriteCoinsView', true]]) {
     document.getElementById(id)?.addEventListener('click', () => {
         setFavoritesOnly(favoritesOnly);
@@ -368,7 +368,7 @@ for (const [id, favoritesOnly] of [['allCoinsView', false], ['favoriteCoinsView'
         document.getElementById('coinList').scrollTop = 0;
     });
 }
-
+// Close dropdown on outside click
 if (typeof window !== 'undefined') {
     window.addEventListener('click', (e) => {
         const container = document.getElementById('showDropdownContainer');
@@ -380,7 +380,6 @@ if (typeof window !== 'undefined') {
         }
     });
 }
-
 window.toggleShowDropdown = toggleShowDropdown;
 window.syncCheckboxStates = syncCheckboxStates;
 window.toggleHighLow = toggleHighLow;

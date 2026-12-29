@@ -1,5 +1,6 @@
 // Overlay elements: box marks, bear/bull labels, cycle low & prediction markers
 import { chartState } from './chart-logic.js';
+import { escapeHtml } from './chart-series-helpers.js';
 import { getBtcAnchorInfo, getPhaseBoxStatsForSymbol, dayToTime, timeToDay, getScenarioKey, SCENARIO_STYLE, getVisiblePredictionZoneIndexes, getVisiblePredictionDayRanges } from './chart-logic.js';
 
 type TooltipSegment = {
@@ -117,10 +118,8 @@ function formatBoxLabel(
 /** [Why] 확대 시 timeToCoordinate가 화면 밖 시간에 null 반환 → 가장자리로 클램프해 주석 유지 */
 function clampCoordToVisible(timeScale: any, day: number, overlayWidth: number): number {
   if (overlayWidth <= 0) return 0;
-  const coordToTime = timeScale.coordinateToTime;
-  if (typeof coordToTime !== 'function') return 0;
-  const tLeft = coordToTime(0);
-  const tRight = coordToTime(overlayWidth);
+  const tLeft = timeScale.coordinateToTime(0);
+  const tRight = timeScale.coordinateToTime(overlayWidth);
   const dayLeft = timeToDay(tLeft);
   const dayRight = timeToDay(tRight);
   const result = dayLeft != null && day < dayLeft ? 0 : dayRight != null && day > dayRight ? overlayWidth : Math.floor(overlayWidth / 2);
@@ -153,7 +152,7 @@ function formatSubBoxRange(box: any): string {
   return `${lower.toFixed(1)}~${upper.toFixed(1)}%`;
 }
 
-export function renderSubBoxMarks(
+function renderSubBoxMarks(
   subBoxes: any[],
   candidates: any[],
   timeScale: any,
@@ -192,6 +191,7 @@ export function renderSubBoxMarks(
 
     const left = Math.max(0, Math.min(x1, x2));
     const right = Math.min(overlayWidth, Math.max(x1, x2));
+    if (left >= right) return; // Entirely outside the view.
     const width = Math.max(12, right - left);
     const top = Math.max(18, Math.min(chartHeight - 28, y - 26));
 
@@ -219,7 +219,7 @@ export function renderSubBoxMarks(
   });
 }
 
-export function renderBoxMarks(
+function renderBoxMarks(
   zones: any[],
   cycleLowIdx: number,
   cycleData: any[],
@@ -837,11 +837,11 @@ export function renderBoxMarks(
             reasonLine +
             '<div class="bt-row"><span class="bt-key">고점일</span><span class="bt-val">Day ' +
             hiDayDisp +
-            (hiDateDisp ? ' (' + hiDateDisp + ')' : '') +
+            (hiDateDisp ? ' (' + escapeHtml(hiDateDisp) + ')' : '') +
             '</span></div>' +
             '<div class="bt-row"><span class="bt-key">저점일</span><span class="bt-val">Day ' +
             loDayDisp +
-            (loDateDisp ? ' (' + loDateDisp + ')' : '') +
+            (loDateDisp ? ' (' + escapeHtml(loDateDisp) + ')' : '') +
             '</span></div>';
           const rect = chartEl.getBoundingClientRect();
           tooltip.style.display = 'block';
@@ -914,7 +914,7 @@ export function renderBoxMarks(
         2,
       )}%</span></div>
       <div class="bt-row"><span class="bt-key">날짜</span><span class="bt-val">${
-        lowD.date || ''
+        escapeHtml(lowD.date)
       }</span></div>
       <div class="bt-row"><span class="bt-key">Day</span><span class="bt-val">${
         lowD.x
@@ -1048,7 +1048,7 @@ export function renderBoxMarks(
 }
 
 // ── Bear/Bull labels ──────────────────────────────────
-function renderBearBullLabels(
+export function renderBearBullLabels(
   segments: TooltipSegment[],
   timeScale: any,
   series: any,
@@ -1107,6 +1107,7 @@ function redrawBoxMarks(): void {
       d.cycleNumber,
       d.cycleRef,
     );
+    renderSubBoxMarks(d.subBoxes ?? [], d.subBoxCandidates ?? [], ts, series, d.coinId, d.symbol, d.cycleNumber);
   });
 }
 

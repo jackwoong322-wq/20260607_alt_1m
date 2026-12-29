@@ -9,7 +9,8 @@
     "dev": "vite",
     "prebuild": "node scripts/binance-catalog.mjs --optional",
     "refresh:binance": "node scripts/binance-catalog.mjs",
-    "build": "tsc -p tsconfig.json && vite build",
+    "build:legacy": "node scripts/build-legacy.mjs",
+    "build": "npm run build:legacy && tsc -p tsconfig.json && vite build",
     "preview": "vite preview"
   },
   "dependencies": {

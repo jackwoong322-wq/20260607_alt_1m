@@ -172,6 +172,7 @@ def build_bear_box_day_points(
     bottom_day=None, bottom_lo=None,
 ):
     """구간을 저점(시작) → 고점 → 다음 박스 저점 순서로 그린다.
+    첫 박스가 이전 저점일에 시작하면 그날의 가격(bear_chain_val)에서 출발한다. 날짜마다 점은 하나다.
     마지막 박스(next_box_lo is None이고 bottom_day/bottom_lo 있음)면
     구간3을 고점(b_hi)에서 예측 최저점(bottom_day, bottom_lo)까지 그린다."""
     path_rows = []
@@ -180,13 +181,15 @@ def build_bear_box_day_points(
         denom = abs(bear_chain_val) if abs(bear_chain_val) > 1e-6 else 1.0
         if abs(bear_chain_val - b_lo) / denom < 0.001:
             lo_path = bear_chain_val * 1.00
+        if chain_i == 0 and bear_chain_day == b_lo_day:
+            lo_path = bear_chain_val
 
     lower = min(b_hi, lo_path)
     upper = max(b_hi, lo_path)
 
     last_v = float(lo_path)
-    # (선택) 첫 박스만 이전 구간 끝을 넣어 연결
-    if chain_i == 0 and bear_chain_val is not None:
+    # 첫 박스만 이전 구간 끝을 넣어 연결. 박스 안의 날짜면 아래 점과 겹치므로 넣지 않는다.
+    if chain_i == 0 and bear_chain_val is not None and bear_chain_day < b_lo_day:
         path_rows.append((coin_id, str(last["symbol"]), max_cyc, "bear", b_start, b_end, bear_chain_day, bear_chain_val))
     # 저점(시작): 구간의 첫 포인트 = (b_lo_day, b_lo)
     path_rows.append((coin_id, str(last["symbol"]), max_cyc, "bear", b_start, b_end, b_lo_day, float(lo_path)))
@@ -320,12 +323,12 @@ def _build_bear_chain_heuristic(
     bear_chain_val = cur_val
     prev_b_hi = active_box_hi if active_box_hi is not None else (float(last["hi"]) if last.get("hi") else start_lo)
     pred_rows = []
-    path_rows = []
+    path_specs = []
     total_days = bottom_day - box_start_x
     if total_days < 1:
         return [], []
     n_boxes = min(max_bear_chain, max(1, (total_days + MIN_BEAR_DURATION - 1) // MIN_BEAR_DURATION))
-    if today_day is not None and today_day > box_start_x and today_day < bottom_day:
+    if today_day is not None and today_day > box_start_x and today_day <= bottom_day:
         future_capacity = max(0, (bottom_day - today_day) // MIN_BEAR_DURATION)
         n_boxes = min(n_boxes, 1 + future_capacity)
     days_per_box = max(MIN_BEAR_DURATION, total_days // n_boxes)
@@ -344,11 +347,11 @@ def _build_bear_chain_heuristic(
         b_dur = b_end - b_start + 1
         if b_dur < 1:
             break
-        # lo: 첫 박스=현재저점, 이후=이전박스_hi * (1 + 하락률/100), 마지막=bottom_lo
-        if chain_i == 0:
-            b_lo = min(max(start_lo, 0.01), MAX_PRED_LO)
-        elif chain_i == n_boxes - 1:
+        # lo: 마지막=bottom_lo(박스가 하나여도), 첫 박스=현재저점, 이후=이전박스_hi * (1 + 하락률/100)
+        if chain_i == n_boxes - 1:
             b_lo = min(max(float(bottom_lo), 0.01), MAX_PRED_LO)
+        elif chain_i == 0:
+            b_lo = min(max(start_lo, 0.01), MAX_PRED_LO)
         else:
             if ref_bear_declines and (chain_i - 1) < len(ref_bear_declines):
                 decline = float(ref_bear_declines[chain_i - 1])
@@ -370,15 +373,16 @@ def _build_bear_chain_heuristic(
         current_chain_idx = next_box_idx + chain_i
         row = _make_bear_box_db_row(coin_id, last, max_cyc, current_chain_idx, b_start, b_end, b_hi, b_lo, b_hi_day, b_lo_day, b_dur, b_range, _safe_div_pct(b_hi, bear_chain_val), _safe_div_pct(b_lo, b_hi), b_lo - 100.0)
         pred_rows.append(row)
-        path_chunk = build_bear_box_day_points(
-            coin_id, last, max_cyc, b_start, b_end, b_hi, b_lo, b_lo_day, b_hi_day,
-            bear_chain_day, bear_chain_val, chain_i,
-            next_box_lo=None,
-            bottom_day=bottom_day,
-            bottom_lo=bottom_lo,
-        )
-        path_rows.extend(path_chunk)
+        path_specs.append((b_start, b_end, b_hi, b_lo, b_lo_day, b_hi_day, bear_chain_day, bear_chain_val, chain_i))
         bear_chain_day, bear_chain_val = b_end, b_lo
+
+    # 중간 박스의 경로는 다음 박스 저점까지만, 마지막 박스만 bottom_day 까지 그린다.
+    path_rows = []
+    for i, spec in enumerate(path_specs):
+        next_lo = path_specs[i + 1][3] if i + 1 < len(path_specs) else None
+        path_rows.extend(build_bear_box_day_points(
+            coin_id, last, max_cyc, *spec, next_box_lo=next_lo, bottom_day=bottom_day, bottom_lo=bottom_lo,
+        ))
     if pred_rows and str(last["symbol"]).upper() in {"BTC", "ETH", "XRP"}:
         log.info("[Bear chain] 휴리스틱 폴백 %d개 박스", len(pred_rows))
     return pred_rows, path_rows

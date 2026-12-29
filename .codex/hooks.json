@@ -5,9 +5,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const root = require('node:child_process').execFileSync('git', ['rev-parse', '--show-toplevel'], {encoding: 'utf8'}).trim(); require(require('node:path').join(root, '.codex/hooks/require-tests.cjs'))\"",
+            "command": "node -e \"const root = require('node:child_process').execFileSync('git', ['rev-parse', '--show-toplevel'], {encoding: 'utf8'}).trim(); require(require('node:path').join(root, '.codex/hooks/qa-gate.cjs')).stop()\"",
             "timeout": 650,
-            "statusMessage": "변경 영역별 테스트와 빌드 검증 중..."
+            "statusMessage": "7단계 리뷰 기록과 변경 영역별 테스트·빌드 검증 중..."
           }
         ]
       }

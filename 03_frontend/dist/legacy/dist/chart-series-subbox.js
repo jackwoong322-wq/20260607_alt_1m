@@ -1,7 +1,6 @@
 // Sub-box layer: internal ranges inside the current active macro box.
 import { chartState, dayToTime } from './chart-logic.js';
 import { setSeriesDataSafe, filterValidPoints } from './chart-series-helpers.js';
-import { renderSubBoxMarks } from './chart-render-overlays.js';
 function isValidSubBox(box) {
     return (box != null &&
         Number.isFinite(Number(box.startX)) &&
@@ -80,9 +79,8 @@ export function addSubBoxSeries(coinId, coinData, cycle, cycleNum, lineSeries) {
     candidates.forEach((box, idx) => {
         addSubBoxBand(box, `${coinId}_${cycle.cycle_number}_subcand_${idx}`, true, meta);
     });
-    setTimeout(() => {
-        if (!chartState.chart)
-            return;
-        renderSubBoxMarks(subBoxes, candidates, chartState.chart.timeScale(), lineSeries, coinId, coinData.symbol, cycle.cycle_number);
-    }, 90);
+    // The labels share the box overlay, so they are redrawn together with it.
+    const marks = chartState.boxMarksData.find((entry) => entry.cycleRef === cycle);
+    if (marks)
+        Object.assign(marks, { subBoxes, subBoxCandidates: candidates });
 }

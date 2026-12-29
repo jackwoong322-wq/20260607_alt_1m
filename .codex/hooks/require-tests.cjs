@@ -6,15 +6,26 @@ const path = require('node:path');
 const isJsTest = (file) => /\.(?:test|spec)\.(?:js|mjs|cjs)$/.test(file);
 const frontendTestDir = '03_frontend/tests/';
 const isPythonTest = (file) => /(?:^|\/)test_[^/]+\.py$/.test(file);
+// The chart TypeScript here is compiled into the scripts that 03_frontend ships.
+const isSharedChart = (file) => /^01_pairUSDT\/(?:templates\/.+\.ts|tsconfig\.frontend\.json)$/.test(file) && !file.endsWith('.test.ts');
 const nodeTests = [process.execPath, '--test', '--'];
 const jsTestPattern = '**/*.{test,spec}.{js,mjs,cjs}';
 const npm = process.platform === 'win32' ? ['cmd.exe', '/d', '/c', 'npm'] : ['npm'];
-const python = process.env.CODEX_TEST_PYTHON || 'python';
+function resolvePython() {
+  if (process.env.CODEX_TEST_PYTHON) return process.env.CODEX_TEST_PYTHON;
+  if (process.platform === 'win32' && process.env.USERPROFILE) {
+    const first = spawnSync('where.exe', ['python'], { encoding: 'utf8' }).stdout?.split(/\r?\n/)[0];
+    const conda = path.join(process.env.USERPROFILE, 'anaconda3', 'python.exe');
+    if ((!first || /\\WindowsApps\\python.exe$/i.test(first)) && existsSync(conda)) return conda;
+  }
+  return 'python';
+}
+const python = resolvePython();
 
 const areas = [
   {
     name: '03_frontend',
-    source: (file) => /^03_frontend\/(?!dist\/).+\.(?:[jt]sx?|[cm][jt]s|css|html|json)$/.test(file),
+    source: (file) => /^03_frontend\/(?!dist\/).+\.(?:[jt]sx?|[cm][jt]s|css|html|json)$/.test(file) || isSharedChart(file),
     test: (file) => file.startsWith('03_frontend/') && !file.startsWith('03_frontend/dist/') && isJsTest(file),
     checks: [
       {
@@ -29,7 +40,7 @@ const areas = [
   },
   {
     name: 'Codex 하네스',
-    source: (file) => file === '.codex/hooks.json' || /^\.codex\/hooks\/.+\.[cm]?js$/.test(file),
+    source: (file) => file === '.codex/hooks.json' || file === '.claude/settings.json' || /^\.codex\/hooks\/.+\.[cm]?js$/.test(file),
     test: (file) => file.startsWith('.codex/hooks/tests/') && isJsTest(file),
     checks: [
       { label: '하네스 회귀 테스트', command: nodeTests, testPattern: `.codex/hooks/tests/${jsTestPattern}` },
@@ -133,7 +144,9 @@ function verify() {
   return problems;
 }
 
-try {
+module.exports = { areas, changedFiles, verify };
+
+if (require.main === module || module.parent?.id === '[eval]') try {
   const problems = verify();
   if (problems.length) {
     process.stdout.write(JSON.stringify({ decision: 'block', reason: problems.join('\n\n') }));
