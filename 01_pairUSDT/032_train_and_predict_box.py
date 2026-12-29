@@ -29,6 +29,7 @@ from lib.predictor.data import (
     load_box_df,
     build_training_pairs,
     build_bottom_dataset,
+    is_partial_cycle_name,
 )
 try:
     from lib.predictor.train import (
@@ -108,8 +109,15 @@ def hydrate_stage_db_from_supabase(conn: Any):
             "order": "coin_id.asc,cycle_number.asc,box_index.asc",
         },
     )
-    _insert_dict_rows(conn, "coin_analysis_results", box_rows)
-    log.info("Supabase 데이터 적재 완료: coin_analysis_results=%d", len(box_rows))
+    # 부분 사이클은 차트 표시용이다. 첫 종가가 100이라 BTC 고점일 가격을 100으로 보는 모델과 비율이 달라
+    # 학습에도 예측에도 쓰지 않는다. 적재 단계에서 빼야 '예측 누락' 검증에도 걸리지 않는다.
+    usable = [row for row in box_rows if not is_partial_cycle_name(row.get("cycle_name"))]
+    _insert_dict_rows(conn, "coin_analysis_results", usable)
+    log.info(
+        "Supabase 데이터 적재 완료: coin_analysis_results=%d (부분 사이클 제외 %d)",
+        len(usable),
+        len(box_rows) - len(usable),
+    )
 
 
 # 예측 테이블별 행 키 (DB 고유 제약 없음). 키가 비었거나 중복이면 헬퍼가 append 방식으로 전환한다.

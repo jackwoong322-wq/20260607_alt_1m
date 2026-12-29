@@ -26,7 +26,7 @@ Binance 일봉(USDT 페어)을 수집해 BTC 사이클 템플릿 기준으로 �
 | `state/`, `문서/` | 예측 시스템 사양서, 화면 사양서 |
 
 백엔드(FastAPI, Render 배포 `https://two0260317-alt.onrender.com`)와 `04_frontend_0222fb`는 **별도 저장소**에서 관리한다.
-프론트의 `/api/*` 요청은 `vercel.json` rewrite로 Render 백엔드에 프록시된다.
+`03_frontend`는 Supabase에서 데이터를 직접 읽으며 백엔드를 호출하지 않는다. `vercel.json`의 `/api/*` rewrite와 Vite 프록시는 백엔드를 다시 연결할 때를 위해 남겨 두었다.
 
 ---
 
@@ -43,6 +43,10 @@ Binance 일봉(USDT 페어)을 수집해 BTC 사이클 템플릿 기준으로 �
 | 034 | `034_generate_subboxes.py` | 메인 박스 기반 서브박스 계산 | `coin_sub_boxes` |
 | 035 | `035_analyze_bear_subboxes.py` | 하락장 서브박스 통계 분석 | `coin_sub_boxes` (조회) |
 | 042 | `042_backtest_subbox_strategy.py` | 서브박스 하단 돌파 숏 전략 백테스트 | `coin_sub_boxes` (조회) |
+
+### 일부 기간에만 일봉이 있는 알트코인
+
+021은 BTC 고점일부터 다음 고점일 전날까지의 첫 유효 일봉 종가를 100으로 삼는다. BTC 고점일이 0일이고 첫 일봉이 800일째라면 차트는 800일째부터 가격을 표시한다. 유효한 일봉이 하나도 없는 사이클은 건너뛴다. 기존 일봉으로 다시 계산하려면 변경 코드가 반영된 브랜치에서 `pipeline-analyze.yml`의 `run_mode=analyze`로 021과 031을 실행한다.
 
 ### Supabase 저장 방식
 021·031·032·034 는 공용 헬퍼 `lib/common/supabase_sync` 로 테이블을 교체한다 (`replace_rows_by_key`, 032 는 `replace_rows`). ("삭제 → 삽입" 방식은 쓰지 않는다)
@@ -64,7 +68,7 @@ Binance 일봉(USDT 페어)을 수집해 BTC 사이클 템플릿 기준으로 �
 
 - 쓰는 도중 실패해도 테이블이 비지 않는다 (최악의 경우 예전 행 일부가 남음). 실행 중에도 대시보드가 빈 데이터를 보지 않는다.
 - DB 스키마 변경 없이 기본 키(`id`)만 사용한다. 청크별 요청이라 완전한 트랜잭션은 아니며, 같은 스크립트를 동시에 실행하지 않는다.
-- anon 키에 해당 테이블의 SELECT·INSERT·UPDATE·DELETE 권한이 필요하다 (upsert 는 UPDATE 사용).
+- 저장에는 비밀 키(`sb_secret_...`)가 필요하다. 공개 키(`sb_publishable_...`, `anon`)는 읽기만 할 수 있다. Python은 루트 `.env`의 `SUPABASE_ANON_KEY`에서 비밀 키를 읽는다(이름은 기존 코드에 맞춰 유지).
 - 032 는 `replace_rows` 를 쓴다: 키가 비었거나 중복되면 경고 후 "새 행 삽입 → 이전 행 삭제"(append)로 자동 전환한다 (이 경우에도 테이블이 비지 않음).
 - NaN/inf 값은 기본적으로 쓰기 전에 오류로 막는다 (032 예측값만 `nan_to_null=True` 로 `null` 저장). 실패 시 오류 메시지에 PostgREST 응답 본문이 포함된다.
 - 012 는 `ohlcv` 의 고유 키 `(coin_id, date)` 로 upsert 한다.
@@ -76,7 +80,7 @@ Binance 일봉(USDT 페어)을 수집해 BTC 사이클 템플릿 기준으로 �
 | `pipeline-predict.yml` | 20:30 / 05:30 | 032 |
 
 - Binance 일봉은 **UTC 00:00(KST 09:00)** 에 날짜가 바뀐다. KST 09:00 이전 실행에는 KST 기준 오늘 캔들이 없다.
-- 필요한 Secrets: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (Binance 키는 공개 API라 선택)
+- 필요한 Secrets: `SUPABASE_URL`, `SUPABASE_ANON_KEY`(값은 비밀 키 `sb_secret_...`) (Binance 키는 공개 API라 선택)
 
 ---
 
@@ -93,6 +97,13 @@ cd 03_frontend
 npm install
 npm run dev
 ```
+
+프론트엔드는 다음 두 변수로 Supabase에 연결한다. 둘 중 하나라도 없으면 샘플 데이터를 표시한다.
+
+- `VITE_SUPABASE_URL`: `https://<프로젝트 ID>.supabase.co`
+- `VITE_SUPABASE_ANON_KEY`: 공개용 키(`sb_publishable_...` 또는 `anon`). 브라우저에 공개되므로 비밀 키(`sb_secret_...`, `service_role`)는 넣지 않는다.
+
+배포 환경은 Vercel의 Environment Variables에 등록한다. 로컬은 `03_frontend/.env.development.local`에 저장한다. `.env.local`에 넣으면 `npm run build`가 커밋 대상인 `dist/`에 키를 포함하므로 쓰지 않는다.
 
 ---
 

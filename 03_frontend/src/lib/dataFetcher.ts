@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
+import { withinDeadline } from './dashboardStartup';
 
 const SUB_BOX_LAYER = "sub_box";
 const SUB_BOX_SCOPE = "active_internal";
@@ -7,7 +8,7 @@ let sampleDataCache: any = null;
 
 async function getSampleData() {
     if (sampleDataCache) return sampleDataCache;
-    const res = await fetch('/legacy/sample-dashboard-data.json');
+    const res = await fetch('/legacy/sample-dashboard-data.json', { signal: AbortSignal.timeout(8000) });
     if (!res.ok) throw new Error('Failed to load sample dashboard data');
     sampleDataCache = await res.json();
     return sampleDataCache;
@@ -270,37 +271,35 @@ let manifestCache: any = null;
 let defaultCoinId: string | null = null;
 let defaultCycleNumber: number | null = null;
 
-const BASE_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+async function loadSnapshot() {
+    const manifest = await loadManifest();
+    const initial = await loadInitialData();
+    return { manifest, initial };
+}
+
+let startup: ReturnType<typeof loadSnapshot> | undefined;
+
+export function fetchDashboardSnapshot() {
+    startup ??= withinDeadline(loadSnapshot()).catch(error => {
+        startup = undefined;
+        throw error;
+    });
+    return startup;
+}
 
 export async function fetchDashboardManifest() {
-    if (manifestCache) {
-        return {
-            data_version: "frontend-v1",
-            generated_at: new Date().toISOString(),
-            cache_status: "hit",
-            ...manifestCache
-        };
-    }
+    return (await fetchDashboardSnapshot()).manifest;
+}
 
-    try {
-        const res = await fetch(`${BASE_URL}/api/dashboard-manifest`);
-        if (res.ok) {
-            const data = await res.json();
-            manifestCache = {
-                default_coin_id: data.default_coin_id,
-                default_cycle_number: data.default_cycle_number,
-                coins: data.coins
-            };
-            defaultCoinId = data.default_coin_id;
-            defaultCycleNumber = data.default_cycle_number;
-            return data;
-        }
-    } catch (e) {
-        console.warn('Backend manifest API unreachable, falling back:', e);
-    }
+export async function fetchDashboardInitialData() {
+    return (await fetchDashboardSnapshot()).initial;
+}
 
+async function loadManifest() {
     if (!isSupabaseConfigured) {
         const sampleData = await getSampleData();
+        defaultCoinId = "bitcoin";
+        defaultCycleNumber = Math.max(...sampleData[defaultCoinId].cycles.map((c: any) => c.cycle_number));
         const coins = Object.keys(sampleData).map((coinKey, idx) => {
             const coinObj = sampleData[coinKey];
             return {
@@ -315,13 +314,11 @@ export async function fetchDashboardManifest() {
                     peak_price: c.peak_price,
                     has_data: true,
                     can_lazy_load: true,
-                    is_current: c.cycle_number === 4,
+                    is_current: c.cycle_number === defaultCycleNumber,
                     is_initially_loaded: true,
                 }))
             };
         });
-        defaultCoinId = "bitcoin";
-        defaultCycleNumber = 4;
         manifestCache = {
             default_coin_id: defaultCoinId,
             default_cycle_number: defaultCycleNumber,
@@ -406,21 +403,7 @@ export async function fetchDashboardManifest() {
     };
 }
 
-export async function fetchDashboardInitialData() {
-    try {
-        const res = await fetch(`${BASE_URL}/api/dashboard-initial-data`);
-        if (res.ok) {
-            const data = await res.json();
-            return data;
-        }
-    } catch (e) {
-        console.warn('Backend initial data API unreachable, falling back:', e);
-    }
-
-    if (!manifestCache) {
-        await fetchDashboardManifest();
-    }
-
+async function loadInitialData() {
     if (!isSupabaseConfigured) {
         const sampleData = await getSampleData();
         return {
@@ -443,7 +426,7 @@ export async function fetchDashboardInitialData() {
         
         if (coin.coin_id === defaultCoinId && defaultCycleNumber) {
             // Fetch this specific cycle
-            const cyclePayload = await fetchCycleData(defaultCoinId, defaultCycleNumber);
+            const cyclePayload = await loadCycle(defaultCoinId, defaultCycleNumber);
             initialData[coin.coin_id].cycles = [cyclePayload.cycle];
         }
     }
@@ -456,19 +439,11 @@ export async function fetchDashboardInitialData() {
     };
 }
 
-export async function fetchCycleData(coinId: string, cycleNumber: number) {
-    try {
-        const res = await fetch(
-            `${BASE_URL}/api/dashboard-cycle-data?coin_id=${encodeURIComponent(coinId)}&cycle_number=${cycleNumber}`,
-        );
-        if (res.ok) {
-            const data = await res.json();
-            return data;
-        }
-    } catch (e) {
-        console.warn('Backend cycle data API unreachable, falling back:', e);
-    }
+export function fetchCycleData(coinId: string, cycleNumber: number) {
+    return withinDeadline(loadCycle(coinId, cycleNumber));
+}
 
+async function loadCycle(coinId: string, cycleNumber: number) {
     if (!isSupabaseConfigured) {
         const sampleData = await getSampleData();
         const coin = sampleData[coinId] || Object.values(sampleData).find((c: any) => (c.symbol || '').toLowerCase() === coinId.toLowerCase());

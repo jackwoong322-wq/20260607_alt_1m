@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -178,6 +178,23 @@ test('a dated document can be created in the Korean documentation directory', (c
   const tool_input = { file_path: '문서\\20261205_모바일.md' };
   assert.equal(invoke('require-dated-doc', cwd, { tool_input }), '');
 });
+
+for (const hook of ['.codex/hooks/require-dated-doc.cjs', '.claude/hooks/require-dated-doc.js']) {
+  test(`${hook} accepts numbered reports and still checks dates`, context => {
+    const { cwd } = fixture(context);
+    const script = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)), hook);
+    if (hook.startsWith('.claude/') && !existsSync(script)) return context.skip('Local Claude hook absent');
+    const check = file_path => execFileSync(process.execPath, [script], {
+      cwd, input: JSON.stringify({ cwd, tool_input: { file_path } }), encoding: 'utf8',
+    });
+    assert.equal(check('reports/001_20261229_작업내용.md'), '');
+    assert.equal(check('reports\\034_20260621_63.md'), '');
+    assert.equal(check('문서/20261229_사양.md'), '');
+    for (const name of ['reports/01_20261229_내용.md', 'reports/001_내용.md', '문서/001_20261229_내용.md']) {
+      assert.equal(JSON.parse(check(name)).hookSpecificOutput.permissionDecision, 'deny');
+    }
+  });
+}
 
 test('an existing undated report can still be edited', (context) => {
   const repo = fixture(context);

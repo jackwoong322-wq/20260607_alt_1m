@@ -204,12 +204,14 @@ def apply_current_cycle_active_retag(rows: list[dict]):
                 break
 
 
-def apply_day_metrics(rows: list[dict]):
+def apply_day_metrics(rows: list[dict], first_days: dict[tuple[str, int], int] | None = None):
+    """first_days: 사이클별 첫 데이터 일자. 부분 사이클의 첫 박스 하락 기간은 이 날부터 센다."""
+    first_days = first_days or {}
     grouped: dict[tuple[str, int, int], list[dict]] = defaultdict(list)
     for r in rows:
         grouped[(r["coin_id"], r["cycle_number"], r["is_prediction"])].append(r)
 
-    for _, grp in grouped.items():
+    for (coin_id, cycle_number, _), grp in grouped.items():
         grp.sort(key=lambda x: x["box_index"])
 
         for i, r in enumerate(grp):
@@ -220,7 +222,7 @@ def apply_day_metrics(rows: list[dict]):
 
             if lo_day is not None:
                 if i == 0:
-                    r["decline_days"] = int(lo_day)
+                    r["decline_days"] = int(lo_day) - first_days.get((coin_id, cycle_number), 0)
                 else:
                     prev_hi = grp[i - 1].get("hi_day")
                     if prev_hi is not None:
@@ -281,6 +283,7 @@ def main():
     all_norm_duration: list[float] = []
 
     all_rows: list[dict] = []
+    first_days: dict[tuple[str, int], int] = {}
 
     for coin_id, symbol, _name, rank in coins:
         cycles = cycles_by_coin.get(coin_id, {})
@@ -290,6 +293,7 @@ def main():
             data = cycle["data"]
             if len(data) < 2:
                 continue
+            first_days[(coin_id, cn)] = data[0]["x"]
 
             zones = detect_box_zones(data, is_last_cycle=is_current_cycle(cycle))
             if not zones:
@@ -299,7 +303,8 @@ def main():
 
             if not is_current_cycle(cycle):
                 next_cycle = find_next_available_cycle(cycles, cn)
-                if next_cycle:
+                # 부분 사이클의 peak_price 는 BTC 고점일 가격이 아니라 첫 종가이므로 보정에 쓸 수 없다.
+                if next_cycle and next_cycle["data"][0]["x"] == 0:
                     this_peak = cycle.get("peak_price")
                     next_peak = next_cycle.get("peak_price")
                     if this_peak and next_peak and this_peak > 0:
@@ -347,7 +352,7 @@ def main():
             log.info("  [BTC] 저장 완료: %d개 박스", coin_total)
 
     apply_current_cycle_active_retag(all_rows)
-    apply_day_metrics(all_rows)
+    apply_day_metrics(all_rows, first_days)
 
     log.info("=" * 65)
     log.info("총 저장 박스: %d개", len(all_rows))

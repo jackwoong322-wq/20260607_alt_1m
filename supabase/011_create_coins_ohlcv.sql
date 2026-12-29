@@ -153,27 +153,22 @@ CREATE TABLE IF NOT EXISTS public.coin_prediction_peaks (
 );
 
 -- ============================================================
--- 권한 (개발 편의)
+-- 권한: 공개 키(anon, authenticated)는 읽기만 허용
+-- 저장은 비밀 키(sb_secret_..., service_role)로만 한다.
 -- ============================================================
 
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.coins TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.ohlcv TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.alt_cycle_data TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.alt_cycle_summary TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.coin_analysis_results TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.coin_prediction_paths TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.coin_prediction_peaks TO anon, authenticated;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
 
-GRANT USAGE, SELECT ON SEQUENCE public.ohlcv_id_seq TO anon, authenticated;
-GRANT USAGE, SELECT ON SEQUENCE public.alt_cycle_data_id_seq TO anon, authenticated;
-GRANT USAGE, SELECT ON SEQUENCE public.alt_cycle_summary_id_seq TO anon, authenticated;
-GRANT USAGE, SELECT ON SEQUENCE public.coin_analysis_results_id_seq TO anon, authenticated;
-GRANT USAGE, SELECT ON SEQUENCE public.coin_prediction_paths_id_seq TO anon, authenticated;
-GRANT USAGE, SELECT ON SEQUENCE public.coin_prediction_peaks_id_seq TO anon, authenticated;
+-- 앞으로 만드는 테이블에도 같은 권한을 적용
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
 
--- RLS 비활성화 (개발 편의)
+-- RLS는 쓰지 않는다. 쓰기는 위의 권한으로 막는다.
 ALTER TABLE public.coins DISABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ohlcv DISABLE ROW LEVEL SECURITY;
 ALTER TABLE public.alt_cycle_data DISABLE ROW LEVEL SECURITY;

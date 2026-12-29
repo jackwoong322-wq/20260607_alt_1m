@@ -11,6 +11,8 @@ export function cycleTimeScaleOptions(isMobile: boolean, cycle?: { peak_date?: s
   const dates = new Map(cycle?.data?.map(({ x, date }) => [x, date]));
   const peak = parseIsoDay(cycle?.peak_date);
   return {
+    lockVisibleTimeRangeOnResize: true,
+    minBarSpacing: 0.1,
     fixLeftEdge: isMobile,
     fixRightEdge: isMobile,
     tickMarkFormatter(day: number) {

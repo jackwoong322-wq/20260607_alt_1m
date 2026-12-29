@@ -31,7 +31,7 @@ Tool-specific files (`.cursorrules`, `CLAUDE.md`, etc.) should stay thin and def
 - `04_frontend_0222fb/`: React 18 + Vite 5 (JavaScript) — Vercel 배포
 
 전체 파이프라인·실행·테스트 방법은 [README.md](README.md) 참조.
-- `reports/`: 작업 보고서
+- `reports/`: 작업 보고서. 가장 오래된 문서가 001번이다. 새 보고서는 폴더 전체의 마지막 번호에 1을 더하고 기존 번호는 유지한다. 파일명은 `NNN_YYYYMMDD_한글_제목.md`로 작성한다. 날짜는 KST 작성일이며, 파일명과 첫 제목에 무엇을 수정하거나 검토했는지 한글로 적는다.
 - `temp/`: 임시 작업 파일 (이슈번호별 폴더)
 
 ---
@@ -41,14 +41,19 @@ Tool-specific files (`.cursorrules`, `CLAUDE.md`, etc.) should stay thin and def
 Applies to `03_frontend/` and `04_frontend_0222fb/`.
 
 - Use functional components and hooks only.
+- Edit `public/legacy/dist/chart-lazy-load.js` and `chart-ui.js` directly. They hold web-only menu code (Binance coins, favorites) that the shared TypeScript in `01_pairUSDT/templates/` must not import, because the `033` HTML chart uses it too. Never overwrite them with compiled output. Apply changes to shared behavior in both places. The other `dist/*.js` files are compiled from that TypeScript.
 - Use `fetch` for API calls.
-- Read the backend base URL from `VITE_API_URL` environment variable.
+- `03_frontend/` reads dashboard data directly from Supabase and does not call the backend. The `/api` rewrite (`vercel.json`) and dev proxy (`vite.config.ts`) are kept for a future backend.
+- `04_frontend_0222fb/` reads the backend base URL from the `VITE_API_URL` environment variable.
 - Use `lightweight-charts` for chart rendering.
 - Use ESM imports only. Do not use CommonJS `require()`.
 - Frontend environment variables must use the `VITE_` prefix.
 - Legacy analyzer assets live under `public/legacy/` and should be treated as production assets.
 - `03_frontend/` specific: keep aligned with legacy analyzer UI (`01_pairUSDT/033_visualizer_html.py`).
 - Mobile chart changes must preserve date and price axis legibility and keep cycle comparisons aligned by days since peak.
+- Append unique Binance Spot USDT symbols to the same selectable coin list, preserving existing coins and their order. Load added symbols from Binance on demand, keeping their UTC day offsets aligned with BTC peaks. Never send their synthetic IDs to the dashboard or DB.
+- Assign Binance menu numbers from `#B001` after deduplication and before search. Keep the original market ranks unchanged.
+- Load the dashboard manifest and initial data as a single snapshot with a shared deadline. Use sample data only when Supabase is not configured, and label it.
 
 ---
 
@@ -96,6 +101,7 @@ Applies to `01_pairUSDT/`.
 - Use pandas for data processing.
 - Fetch market data through the Binance REST API.
 - Store and process timestamps in UTC only.
+- In 021, keep BTC peaks as day zero. For altcoins, normalize to the first valid close in each BTC cycle. Keep real UTC day offsets in both analysis and charts and leave missing prices empty.
 - Keep scripts runnable both standalone and through GitHub Actions.
 
 ---
@@ -130,6 +136,7 @@ Applies to `01_pairUSDT/`.
 - 단위 테스트(QA) 환경이 없다면 작업을 시작하기 전에 반드시 사용자에게 테스트 환경 구축 여부를 먼저 묻고 대기할 것. 명시적으로 "테스트 생략"이라는 지시가 없는 한 임의로 테스트 단계를 건너뛰는 것을 엄격히 금지함.
 - GitHub 커밋 및 푸시(`git commit`, `git push`)는 반드시 사전에 사용자에게 명시적 허락을 구한 뒤 진행할 것.
 - 소스·하네스 변경 커밋은 제목과 본문을 함께 작성한다. 본문에는 변경 계기나 재현 조건, 원인, 변경 범위, 검증 결과를 남긴다. 형식은 `workflow_rules.md`의 커밋 메시지 규칙을 따른다.
+- 커밋 메시지에 `Co-Authored-By: Claude Code <noreply@anthropic.com>` 문구를 적지 않는다.
 
 ---
 

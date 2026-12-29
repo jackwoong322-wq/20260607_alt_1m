@@ -28,15 +28,6 @@ export function getDashboardManifest(): any {
   return (window as any).__DASHBOARD_MANIFEST__ || null;
 }
 
-function getMeta(): any {
-  return (window as any).__DASHBOARD_META__ || null;
-}
-
-function getApiBaseUrl(): string {
-  const value = String((window as any).__API_BASE_URL__ || '').replace(/\/$/, '');
-  return value === '__API_BASE_URL__' ? '' : value;
-}
-
 export function findManifestCoin(coinId: string): any | null {
   const manifest = getDashboardManifest();
   return (
@@ -128,33 +119,6 @@ export function getCycleStatus(
   return 'unloaded';
 }
 
-async function reloadInitialSnapshot(): Promise<void> {
-  const baseUrl = getApiBaseUrl();
-  const [manifestRes, initialRes] = await Promise.all([
-    fetch(`${baseUrl}/api/dashboard-manifest`),
-    fetch(`${baseUrl}/api/dashboard-initial-data`),
-  ]);
-  if (!manifestRes.ok || !initialRes.ok) {
-    throw new Error('Failed to reload dashboard snapshot');
-  }
-  const manifest = await manifestRes.json();
-  const initial = await initialRes.json();
-  (window as any).__DASHBOARD_MANIFEST__ = manifest;
-  (window as any).__DASHBOARD_META__ = {
-    data_version: initial.data_version,
-    generated_at: initial.generated_at,
-    cache_status: initial.cache_status,
-  };
-  (window as any).__LEGACY_CHART_DATA__ = initial.data || {};
-  Object.keys(ALL_DATA).forEach((key) => delete ALL_DATA[key]);
-  Object.assign(ALL_DATA, initial.data || {});
-  const state = getLoadState();
-  state.loadedCycles = new Set<string>();
-  state.loadingCycles = new Map<string, Promise<void>>();
-  state.loadError = new Map<string, string>();
-  initLoadStateFromInitial();
-}
-
 function mergeCycle(coinId: string, cycle: any): void {
   if (!ALL_DATA[coinId]) {
     const manifestCoin = findManifestCoin(coinId);
@@ -189,7 +153,6 @@ function refreshDashboardView(): void {
 export async function ensureCycleLoaded(
   coinId: string,
   cycleNumber: number,
-  allowSnapshotReload = true,
   refreshView = true,
 ): Promise<void> {
   if (!isCycleAvailable(coinId, cycleNumber)) return;
@@ -205,45 +168,17 @@ export async function ensureCycleLoaded(
   const promise = (async () => {
     let shouldRefreshView = false;
     try {
-      const baseUrl = getApiBaseUrl();
-      const params = new URLSearchParams({
-        coin_id: coinId,
-        cycle_number: String(cycleNumber),
-      });
-      let payload: any = null;
-      try {
-        const response = await fetch(`${baseUrl}/api/dashboard-cycle-data?${params}`);
-        if (response.ok) {
-          payload = await response.json();
-        }
-      } catch (err) {
-        console.warn('Direct cycle API fetch failed, trying frontend provider', err);
-      }
-
-      if (!payload) {
-        let fetchFn = (window as any).__fetchCycleData_frontend;
-        if (!fetchFn) {
-          try {
-            fetchFn = (window.parent as any)?.__fetchCycleData_frontend;
-          } catch (_) {
-            // cross-origin frame access guard
-          }
-        }
-        if (typeof fetchFn === 'function') {
-          payload = await fetchFn(coinId, cycleNumber);
+      let fetchFn = (window as any).__fetchCycleData_frontend;
+      if (!fetchFn) {
+        try {
+          fetchFn = (window.parent as any)?.__fetchCycleData_frontend;
+        } catch (_) {
+          // cross-origin frame access guard
         }
       }
-
-      if (!payload) {
+      const payload = typeof fetchFn === 'function' ? await fetchFn(coinId, cycleNumber) : null;
+      if (!payload?.cycle) {
         throw new Error(`Failed to load cycle data: ${coinId} cycle ${cycleNumber}`);
-      }
-      const currentVersion = getMeta()?.data_version;
-      if (currentVersion && payload.data_version !== currentVersion) {
-        await reloadInitialSnapshot();
-        if (allowSnapshotReload) {
-          return ensureCycleLoaded(coinId, cycleNumber, false, refreshView);
-        }
-        throw new Error('Dashboard data version changed. Please try again.');
       }
       mergeCycle(coinId, payload.cycle);
       state.loadedCycles.add(key);
@@ -266,6 +201,17 @@ export async function ensureCycleLoaded(
 
   state.loadingCycles.set(key, promise);
   return promise;
+}
+
+export async function ensureSelectionLoaded(
+  coinIds: string[],
+  cycleNumbers: number[],
+): Promise<void> {
+  await Promise.allSettled(
+    coinIds.flatMap((coinId) =>
+      cycleNumbers.map((cycleNumber) => ensureCycleLoaded(coinId, cycleNumber, false)),
+    ),
+  );
 }
 
 (window as any).ensureCycleLoaded = ensureCycleLoaded;

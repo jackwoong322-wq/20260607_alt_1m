@@ -1,3 +1,16 @@
+import { loadCatalog, mergeCatalog, loadBinanceCycle } from '../binance-menu.mjs';
+
+let catalog;
+let sourceManifest;
+let menuManifest;
+export async function initializeCatalog() {
+    try {
+        catalog = await loadCatalog();
+    } catch (error) {
+        console.warn('Binance catalog unavailable', error);
+    }
+}
+
 function getLoadState() {
     const win = window;
     if (!win.__DASHBOARD_LOAD_STATE__) {
@@ -13,14 +26,13 @@ export function cycleKey(coinId, cycleNumber) {
     return `${coinId}:${cycleNumber}`;
 }
 export function getDashboardManifest() {
-    return window.__DASHBOARD_MANIFEST__ || null;
-}
-function getMeta() {
-    return window.__DASHBOARD_META__ || null;
-}
-function getApiBaseUrl() {
-    const value = String(window.__API_BASE_URL__ || '').replace(/\/$/, '');
-    return value === '__API_BASE_URL__' ? '' : value;
+    const manifest = window.__DASHBOARD_MANIFEST__ || null;
+    if (!catalog) return manifest;
+    if (sourceManifest !== manifest) {
+        sourceManifest = manifest;
+        menuManifest = mergeCatalog(manifest, catalog);
+    }
+    return menuManifest;
 }
 export function findManifestCoin(coinId) {
     const manifest = getDashboardManifest();
@@ -94,32 +106,6 @@ export function getCycleStatus(coinId, cycleNumber) {
     }
     return 'unloaded';
 }
-async function reloadInitialSnapshot() {
-    const baseUrl = getApiBaseUrl();
-    const [manifestRes, initialRes] = await Promise.all([
-        fetch(`${baseUrl}/api/dashboard-manifest`),
-        fetch(`${baseUrl}/api/dashboard-initial-data`),
-    ]);
-    if (!manifestRes.ok || !initialRes.ok) {
-        throw new Error('Failed to reload dashboard snapshot');
-    }
-    const manifest = await manifestRes.json();
-    const initial = await initialRes.json();
-    window.__DASHBOARD_MANIFEST__ = manifest;
-    window.__DASHBOARD_META__ = {
-        data_version: initial.data_version,
-        generated_at: initial.generated_at,
-        cache_status: initial.cache_status,
-    };
-    window.__LEGACY_CHART_DATA__ = initial.data || {};
-    Object.keys(ALL_DATA).forEach((key) => delete ALL_DATA[key]);
-    Object.assign(ALL_DATA, initial.data || {});
-    const state = getLoadState();
-    state.loadedCycles = new Set();
-    state.loadingCycles = new Map();
-    state.loadError = new Map();
-    initLoadStateFromInitial();
-}
 function mergeCycle(coinId, cycle) {
     if (!ALL_DATA[coinId]) {
         const manifestCoin = findManifestCoin(coinId);
@@ -149,7 +135,7 @@ function refreshDashboardView() {
         win.drawChart();
     }
 }
-export async function ensureCycleLoaded(coinId, cycleNumber, allowSnapshotReload = true, refreshView = true) {
+export async function ensureCycleLoaded(coinId, cycleNumber, refreshView = true) {
     if (!isCycleAvailable(coinId, cycleNumber))
         return;
     const status = getCycleStatus(coinId, cycleNumber);
@@ -163,43 +149,25 @@ export async function ensureCycleLoaded(coinId, cycleNumber, allowSnapshotReload
     const promise = (async () => {
         let shouldRefreshView = false;
         try {
-            const baseUrl = getApiBaseUrl();
-            const params = new URLSearchParams({
-                coin_id: coinId,
-                cycle_number: String(cycleNumber),
-            });
-            let payload = null;
-            try {
-                const response = await fetch(`${baseUrl}/api/dashboard-cycle-data?${params}`);
-                if (response.ok) {
-                    payload = await response.json();
-                }
-            } catch (err) {
-                console.warn('Direct cycle API fetch failed, trying frontend provider', err);
+            const coin = findManifestCoin(coinId);
+            if (coin?.binanceOrigin) {
+                mergeCycle(coinId, await loadBinanceCycle(coin, cycleNumber));
+                state.loadedCycles.add(key);
+                state.loadError.delete(key);
+                shouldRefreshView = true;
+                return;
             }
-            if (!payload) {
-                let fetchFn = window.__fetchCycleData_frontend;
-                if (!fetchFn) {
-                    try {
-                        fetchFn = window.parent?.__fetchCycleData_frontend;
-                    } catch (_) {
-                        // cross-origin frame access guard
-                    }
-                }
-                if (typeof fetchFn === 'function') {
-                    payload = await fetchFn(coinId, cycleNumber);
+            let fetchFn = window.__fetchCycleData_frontend;
+            if (!fetchFn) {
+                try {
+                    fetchFn = window.parent?.__fetchCycleData_frontend;
+                } catch (_) {
+                    // cross-origin frame access guard
                 }
             }
-            if (!payload) {
+            const payload = typeof fetchFn === 'function' ? await fetchFn(coinId, cycleNumber) : null;
+            if (!payload?.cycle) {
                 throw new Error(`Failed to load cycle data: ${coinId} cycle ${cycleNumber}`);
-            }
-            const currentVersion = getMeta()?.data_version;
-            if (currentVersion && payload.data_version !== currentVersion) {
-                await reloadInitialSnapshot();
-                if (allowSnapshotReload) {
-                    return ensureCycleLoaded(coinId, cycleNumber, false, refreshView);
-                }
-                throw new Error('Dashboard data version changed. Please try again.');
             }
             mergeCycle(coinId, payload.cycle);
             state.loadedCycles.add(key);
@@ -220,6 +188,9 @@ export async function ensureCycleLoaded(coinId, cycleNumber, allowSnapshotReload
     })();
     state.loadingCycles.set(key, promise);
     return promise;
+}
+export async function ensureSelectionLoaded(coinIds, cycleNumbers) {
+    await Promise.allSettled(coinIds.flatMap((coinId) => cycleNumbers.map((cycleNumber) => ensureCycleLoaded(coinId, cycleNumber, false))));
 }
 window.ensureCycleLoaded = ensureCycleLoaded;
 window.getCycleStatus = getCycleStatus;
